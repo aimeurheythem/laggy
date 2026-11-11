@@ -1,0 +1,29 @@
+# Laggy
+
+A standalone Windows 10/11 gaming and latency tuner (C#, WPF, .NET 10). It is separate from MacDock and runs on its own.
+
+## What it does
+
+- **55 tweaks** in seven groups (Input & Latency, Gaming & GPU, CPU & Power, Network, Snappy Windows, Clean & Private, Services). Every card shows its real state read from Windows, an honest impact label (big / medium / small gain), and whether it needs a restart.
+- **Presets**: Recommended (safe on every PC) and Competitive (adds advanced latency tweaks). Trade-offs such as turning off Memory Integrity are never applied by a preset.
+- **Game Booster**: holds the 0.5 ms system timer, empties standby memory before it causes stutter, and can start hidden in the tray at sign-in.
+- **My Games**: per-game High CPU priority, high-performance GPU, exclusive fullscreen and a Defender folder exclusion, applied by Windows at every launch.
+- **Health check**: finds screens running below their maximum refresh rate and fixes them (with a 15-second automatic revert), plus power plan, GPU scheduling, Game DVR and mouse acceleration.
+- **Uninstall Apps**: lists every installed program and Store app, including hidden system components, updates and frameworks. It runs each app's own uninstaller and waits for the copies it starts of itself. It then scans for leftovers: program and data folders in every user profile, shortcuts, registry keys, startup entries, App Paths, services, scheduled tasks, firewall rules, and COM and file-type registrations. A deep registry search then finds every trace that points into the app's folders, even after its uninstaller deleted them: MuiCache, compatibility records (AppCompatFlags), UserAssist, Game Bar and background activity records, graphics preferences, Windows Installer folder records and shared DLL counters. File types the app only took over (such as ftp) keep their key; only the app's "open" command is offered. Each leftover is marked Certain, Likely or Check first. Registry items and tasks are exported to `%ProgramData%\Laggy\Uninstall backups` before removal, files go to the Recycle Bin by default, and locked files are deleted at the next restart. System folders and Windows' own registry keys are never offered.
+- **Look**: Windows 11 style, using your Windows accent colour, with Bahnschrift for headings and numbers. The dashboard shows a live measurement of how late Windows wakes up from a 1 ms sleep.
+- **Undo**: before each change, the previous value is saved to `%ProgramData%\Laggy\backup.json`. Any tweak, a whole page, or everything can be put back exactly. A Windows restore point is created before the first change of each session. Every change is logged in `log.txt`.
+
+## Build
+
+```
+dotnet build -c Release
+```
+
+The app requires administrator rights (see `app.manifest`).
+
+Read-only self-test (runs unelevated, changes nothing, opens every page):
+
+```
+dotnet build -c Debug -p:SelfTest=true -o selftest
+selftest\Laggy.exe --selftest result.txt
+```

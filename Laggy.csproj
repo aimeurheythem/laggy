@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <!-- Only for the tray icon (NotifyIcon). -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <PlatformTarget>x64</PlatformTarget>
+    <ApplicationIcon>Assets\Laggy.ico</ApplicationIcon>
+    <!-- The real app always runs as administrator. A self-test build (-p:SelfTest=true) runs unelevated and read-only. -->
+    <ApplicationManifest Condition="'$(SelfTest)' != 'true'">app.manifest</ApplicationManifest>
+    <Version>1.2.1</Version>
+    <Product>Laggy</Product>
+    <AssemblyTitle>Laggy</AssemblyTitle>
+    <Description>Windows 10/11 gaming and latency tuner</Description>
+    <TieredPGO>true</TieredPGO>
+    <!-- WPF reads the DPI mode from app.manifest; the WinForms analyzer wants an API call instead. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Resource Include="Assets\Laggy.ico" />
+  </ItemGroup>
+
+</Project>

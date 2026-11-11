@@ -1,0 +1,232 @@
+using System.ComponentModel;
+using System.Security.Principal;
+using System.Text;
+using System.Windows;
+
+namespace Laggy;
+
+public partial class App : Application
+{
+    private Mutex? _mutex;
+    private EventWaitHandle? _showSignal;
+    private Tray? _tray;
+    private MainWindow? _main;
+    private bool _exiting;
+
+    public static bool SelfTest { get; private set; }
+    private static readonly List<string> SelfTestErrors = [];
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        DispatcherUnhandledException += (_, ex) =>
+        {
+            Log.Write("Unhandled: " + ex.Exception);
+            ex.Handled = true;
+            if (SelfTest) SelfTestErrors.Add(ex.Exception.ToString());
+            else Dialog.Info("Something went wrong", ex.Exception.Message);
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, ex) => Log.Write("Fatal: " + ex.ExceptionObject);
+        TaskScheduler.UnobservedTaskException += (_, ex) =>
+        {
+            Log.Write("Task: " + ex.Exception);
+            ex.SetObserved();
+        };
+
+        int st = Array.IndexOf(e.Args, "--selftest");
+        if (st >= 0)
+        {
+            SelfTest = true;
+            TweakEngine.ReadOnly = true;
+            _ = RunSelfTest(st + 1 < e.Args.Length ? e.Args[st + 1] : Path.Combine(Path.GetTempPath(), "laggy-selftest.txt"));
+            return;
+        }
+
+        // Read-only leftover scan of one app, for checking the scanner: --scantest <output file> <part of the app's name>
+        int sc = Array.IndexOf(e.Args, "--scantest");
+        if (sc >= 0 && sc + 2 < e.Args.Length)
+        {
+            SelfTest = true;
+            TweakEngine.ReadOnly = true;
+            _ = RunScanTest(e.Args[sc + 1], e.Args[sc + 2]);
+            return;
+        }
+
+        _mutex = new Mutex(true, @"Global\Laggy.Instance", out bool first);
+        _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Global\Laggy.Show");
+        if (!first)
+        {
+            _showSignal.Set(); // bring the running copy to the front
+            Shutdown();
+            return;
+        }
+        new Thread(() =>
+        {
+            try
+            {
+                while (_showSignal.WaitOne()) Dispatcher.BeginInvoke(new Action(ShowMain));
+            }
+            catch { }
+        }) { IsBackground = true }.Start();
+
+        TweakEngine.ReadOnly = !new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
+        Log.Write("Laggy started" + (TweakEngine.ReadOnly ? " (not administrator: read-only)" : ""));
+        if (!TweakEngine.ReadOnly) Task.Run(StartupTask.MigrateFromZeroLag);
+        Booster.Apply();
+        _tray = new Tray(ShowMain, ExitApp);
+        if (!e.Args.Contains("--tray")) ShowMain();
+    }
+
+    public void ShowMain()
+    {
+        if (_main == null)
+        {
+            _main = new MainWindow();
+            _main.Closing += Main_Closing;
+            MainWindow = _main;
+        }
+        _main.Show();
+        if (_main.WindowState == WindowState.Minimized) _main.WindowState = WindowState.Normal;
+        _main.Activate();
+    }
+
+    private void Main_Closing(object? sender, CancelEventArgs e)
+    {
+        if (_exiting) return;
+        if (Booster.NeedsBackground)
+        {
+            // The timer and memory helpers only work while Laggy runs.
+            e.Cancel = true;
+            _main!.Hide();
+            _tray?.HintOnce();
+            return;
+        }
+        _exiting = true;
+        Cleanup();
+        Dispatcher.BeginInvoke(new Action(Shutdown));
+    }
+
+    private void ExitApp()
+    {
+        _exiting = true;
+        Cleanup();
+        _main?.Close();
+        Shutdown();
+    }
+
+    private void Cleanup()
+    {
+        Booster.Stop();
+        _tray?.Dispose();
+        _tray = null;
+        Log.Write("Laggy closed");
+    }
+
+    private static void Snapshot(Window w, string file)
+    {
+        var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(w);
+        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(
+            (int)(w.ActualWidth * dpi.DpiScaleX), (int)(w.ActualHeight * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY,
+            System.Windows.Media.PixelFormats.Pbgra32);
+        bitmap.Render(w);
+        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+        using var stream = File.Create(file);
+        encoder.Save(stream);
+    }
+
+    /// <summary>Lists what the leftover scanner would offer for one app. Reads only; nothing is removed.</summary>
+    private async Task RunScanTest(string outFile, string name)
+    {
+        var sb = new StringBuilder();
+        try
+        {
+            var apps = await InstalledApps.LoadAsync();
+            var app = apps.FirstOrDefault(a => a.Name.Contains(name, StringComparison.OrdinalIgnoreCase));
+            if (app == null) sb.AppendLine("No app matches " + name);
+            else
+            {
+                sb.AppendLine($"{app.Name} | location {app.InstallLocation} | uninstall {app.UninstallString}");
+                var found = await LeftoverScanner.ScanAsync([app], apps, _ => { });
+                foreach (var l in found)
+                    sb.AppendLine($"{l.ConfidenceText,-12} {(l.Selected ? "ticked" : "      ")} {l.Kind,-14} {l.Display}  | {l.Reason}");
+                sb.AppendLine($"{found.Count} items, {found.Count(l => l.Selected)} ticked");
+            }
+        }
+        catch (Exception ex) { sb.AppendLine("SCANTEST FAIL " + ex); }
+        File.WriteAllText(outFile, sb.ToString());
+        Shutdown();
+    }
+
+    /// <summary>Read-only check run by the build: reads every tweak's state and opens every page.</summary>
+    private async Task RunSelfTest(string outFile)
+    {
+        var sb = new StringBuilder();
+        try
+        {
+            foreach (var t in Catalog.All)
+            {
+                string state;
+                try { state = t.Changes.All(c => c.IsApplied()) ? "on" : "off"; }
+                catch (Exception ex) { state = "ERR " + ex.Message; }
+                sb.AppendLine($"{t.Id,-22} {t.WhyUnavailable() ?? "available",-28} {state}");
+            }
+            var w = new MainWindow();
+            MainWindow = w;
+            w.Show();
+            await Task.Delay(2500);
+            var shots = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outFile)) ?? ".", "shots");
+            Directory.CreateDirectory(shots);
+            for (int i = 0; i < w.PageCount; i++)
+            {
+                w.Navigate(i);
+                await Task.Delay(w.CurrentTitle.StartsWith("Uninstall") ? 9000 : 1500);
+                sb.AppendLine($"page {i}: {w.CurrentTitle}");
+                Snapshot(w, Path.Combine(shots, $"{i:00}.png"));
+                if (i == 0)
+                {
+                    w.ScrollToEnd();
+                    await Task.Delay(800);
+                    Snapshot(w, Path.Combine(shots, "00-bottom.png"));
+                    w.WindowState = WindowState.Maximized;
+                    await Task.Delay(1200);
+                    w.ScrollToEnd();
+                    await Task.Delay(300);
+                    Snapshot(w, Path.Combine(shots, "00-max.png"));
+                    w.WindowState = WindowState.Normal;
+                    await Task.Delay(600);
+                }
+            }
+            // The uninstall window, with no button pressed (read-only mode blocks every action anyway).
+            var sample = await InstalledApps.LoadAsync();
+            var app = sample.FirstOrDefault(a => !a.IsStore);
+            if (app != null)
+            {
+                var u = new UninstallWindow([app], sample) { Owner = w };
+                u.Show();
+                await Task.Delay(2500);
+                Snapshot(u, Path.Combine(shots, "u1.png"));
+                var dir = app.InstallLocation ?? @"C:\Program Files\Example";
+                u.PreviewReview(
+                [
+                    new Leftover { Kind = LeftoverKind.Folder, Confidence = Confidence.Certain, Path = dir, Display = dir, Reason = "The app's install folder", Size = 52_400_000, Selected = true },
+                    new Leftover { Kind = LeftoverKind.Folder, Confidence = Confidence.Likely, Path = @"C:\Users\pc\AppData\Roaming\Example", Display = @"C:\Users\pc\AppData\Roaming\Example", Reason = "Named after the app", Size = 3_100_000, Selected = true },
+                    new Leftover { Kind = LeftoverKind.Folder, Confidence = Confidence.Check, Path = @"C:\Users\pc\Documents\Example", Display = @"C:\Users\pc\Documents\Example", Reason = "Your documents or saved games for this app" },
+                    new Leftover { Kind = LeftoverKind.RegistryKey, Confidence = Confidence.Likely, Key = @"Software\Example", Display = @"HKCU\Software\Example", Reason = "Settings key named after the app", Selected = true },
+                    new Leftover { Kind = LeftoverKind.Service, Confidence = Confidence.Certain, ServiceName = "ExampleUpdate", Display = "Service: ExampleUpdate", Reason = "A background service that runs from the app's folder", Selected = true },
+                ]);
+                await Task.Delay(1500);
+                Snapshot(u, Path.Combine(shots, "u2.png"));
+                u.Close();
+            }
+            await Task.Delay(1000);
+            sb.AppendLine(SelfTestErrors.Count == 0 ? "SELFTEST OK" : "SELFTEST ERRORS:\n" + string.Join("\n", SelfTestErrors));
+        }
+        catch (Exception ex)
+        {
+            sb.AppendLine("SELFTEST FAIL " + ex);
+        }
+        File.WriteAllText(outFile, sb.ToString());
+        Shutdown();
+    }
+}
