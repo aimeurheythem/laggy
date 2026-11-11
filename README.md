@@ -18,6 +18,10 @@ A standalone Windows 10/11 gaming and latency tuner (C#, WPF, .NET 10). It is se
 - **Look**: Windows 11 style, using your Windows accent colour, with Bahnschrift for headings and numbers. The dashboard shows a live measurement of how late Windows wakes up from a 1 ms sleep.
 - **Undo**: before each change, the previous value is saved to `%ProgramData%\Laggy\backup.json`. Any tweak, a whole page, or everything can be put back exactly. A Windows restore point is created before the first change of each session. Every change is logged in `log.txt`.
 
+## Credits
+
+The app icon is drawn from the "gauge" icon of [Lucide](https://lucide.dev), used under the ISC licence (see `Assets/Lucide-LICENSE.txt`).
+
 ## Build
 
 ```

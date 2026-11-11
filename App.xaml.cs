@@ -185,6 +185,9 @@ public partial class App : Application
                 Snapshot(w, Path.Combine(shots, $"{i:00}.png"));
                 if (i == 0)
                 {
+                    w.ScrollDown();
+                    await Task.Delay(800);
+                    Snapshot(w, Path.Combine(shots, "00-middle.png"));
                     w.ScrollToEnd();
                     await Task.Delay(800);
                     Snapshot(w, Path.Combine(shots, "00-bottom.png"));

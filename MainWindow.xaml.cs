@@ -69,6 +69,9 @@ public partial class MainWindow : Window
     /// <summary>Self-test: shows the bottom of the current page for a screenshot.</summary>
     public void ScrollToEnd() => Scroller.ScrollToEnd();
 
+    /// <summary>Self-test: scrolls down by most of a screen, to photograph the middle of a long page.</summary>
+    public void ScrollDown() => Scroller.ScrollToVerticalOffset(Scroller.VerticalOffset + Scroller.ViewportHeight * 0.8);
+
     public void NavigateTo(string title)
     {
         int i = _nav.FindIndex(n => (string)n.Button.Content == title);

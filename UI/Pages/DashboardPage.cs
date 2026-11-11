@@ -69,7 +69,7 @@ public sealed class DashboardPage(MainWindow window) : PageBase
         _bento.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
         _bento.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
         for (int i = 0; i < 9; i++) _bento.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        foreach (var tile in new FrameworkElement[] { _restart, _pcRow1, _pcRow2, _scope, _healthTile, _setupTile, _areasTile, _pcTile, _winsTile })
+        foreach (var tile in new FrameworkElement[] { _restart, _pcRow1, _pcRow2, _pcRow3, _healthTile, _setupTile, _areasTile, _pcTile, _winsTile })
             _bento.Children.Add(tile);
         Arrange(wide: true);
         // Two columns when there's room; one column on a narrow window.
@@ -99,7 +99,9 @@ public sealed class DashboardPage(MainWindow window) : PageBase
 
     // ---------------------------------------------------------------- PC Manager style tiles
 
-    private Grid _pcRow1 = null!, _pcRow2 = null!;
+    private Grid _pcRow1 = null!, _pcRow2 = null!, _pcRow3 = null!;
+    private TextBlock _diskTitle = null!, _tempLabel = null!;
+    private string _drive = SystemDrive;
     private Border _boostTile = null!, _storageTile = null!, _protectTile = null!, _startupTile = null!, _procTile = null!;
     private RingGauge _ring = null!;
     private TextBlock _boostResult = null!, _diskText = null!, _tempText = null!, _startupText = null!, _memoryText = null!;
@@ -176,10 +178,21 @@ public sealed class DashboardPage(MainWindow window) : PageBase
                 Application.Current.Dispatcher.BeginInvoke(cleanup.ShowLargeFiles, System.Windows.Threading.DispatcherPriority.Loaded);
         });
         large.Margin = new Thickness(0, 14, 0, 0);
+        _diskTitle = Ui.Title("");
+        _tempLabel = Ui.Txt("Temporary files", 13.5);
+        // A drive picker at the top right when the PC has more than one disk.
+        var drives = Cleanup.FixedDrives().ToList();
+        UIElement? picker = drives.Count > 1
+            ? Ui.Segmented(drives.Select(d => (d.TrimEnd('\\'), d)), _drive, d =>
+            {
+                _drive = d;
+                _ = UpdateStorage();
+            })
+            : null;
         _storageTile = Tile("Storage", Padded(Ui.Stack(
-            Ui.Title($"Local disk ({SystemDrive.TrimEnd('\\')})"), _diskText, bar,
-            Ui.TwoCol(Ui.Txt("Temporary files", 13.5), _tempText),
-            Ui.Line(deep, large))));
+            _diskTitle, _diskText, bar,
+            Ui.TwoCol(_tempLabel, _tempText),
+            Ui.Line(deep, large))), picker);
 
         // Protection
         _protect = new StackPanel();
@@ -199,10 +212,13 @@ public sealed class DashboardPage(MainWindow window) : PageBase
         _procTile = Tile("Processes", Ui.Stack(Padded(Ui.TwoCol(Ui.Sub("Using the most memory now", new Thickness(0)), manageProcesses)), _procList));
         _procTile.Padding = new Thickness(0, 0, 0, 6);
 
+        // Boost sits beside the timer measurement; Storage and Protection take the timer's old place beside Setup.
         _pcRow1 = new Grid();
         _pcRow2 = new Grid();
-        foreach (var t in new[] { _boostTile, _storageTile, _protectTile }) _pcRow1.Children.Add(t);
+        _pcRow3 = new Grid();
+        foreach (var t in new[] { _boostTile, _scope }) _pcRow1.Children.Add(t);
         foreach (var t in new[] { _startupTile, _procTile }) _pcRow2.Children.Add(t);
+        foreach (var t in new[] { _storageTile, _protectTile }) _pcRow3.Children.Add(t);
     }
 
     private static string SystemDrive => Path.GetPathRoot(Environment.SystemDirectory) ?? @"C:\";
@@ -243,7 +259,12 @@ public sealed class DashboardPage(MainWindow window) : PageBase
     {
         try
         {
-            var drive = new DriveInfo(SystemDrive);
+            var drive = new DriveInfo(_drive);
+            var letter = drive.Name.TrimEnd('\\');
+            _diskTitle.Text = $"{(string.IsNullOrWhiteSpace(drive.VolumeLabel) ? "Local disk" : drive.VolumeLabel)} ({letter})";
+            // Temporary files live on the Windows drive whichever disk is shown.
+            _tempLabel.Text = _drive.Equals(SystemDrive, StringComparison.OrdinalIgnoreCase)
+                ? "Temporary files" : $"Temporary files on {SystemDrive.TrimEnd('\\')}";
             long used = drive.TotalSize - drive.AvailableFreeSpace;
             _diskText.Text = $"{Ui.Size(used)} used of {Ui.Size(drive.TotalSize)}, {Ui.Size(drive.AvailableFreeSpace)} free";
             double p = drive.TotalSize > 0 ? used * 100.0 / drive.TotalSize : 0;
@@ -548,15 +569,25 @@ public sealed class DashboardPage(MainWindow window) : PageBase
     }
 
     /// <summary>A bento tile: a heading and its rows on one rounded surface.</summary>
-    private static Border Tile(string heading, UIElement body) => new()
+    /// <param name="right">An optional control at the top right of the tile, beside the heading.</param>
+    private static Border Tile(string heading, UIElement body, UIElement? right = null)
     {
-        Background = Theme.Group,
-        CornerRadius = new CornerRadius(8),
-        Margin = new Thickness(6),
-        Child = Ui.Stack(
-            new TextBlock { Text = heading, FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Theme.Fg, Margin = new Thickness(18, 16, 18, 4) },
-            body),
-    };
+        var title = new TextBlock { Text = heading, FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Theme.Fg, VerticalAlignment = VerticalAlignment.Center };
+        FrameworkElement header = title;
+        if (right != null)
+        {
+            title.Margin = new Thickness(0, 0, 12, 0);
+            header = Ui.TwoCol(title, right);
+        }
+        header.Margin = new Thickness(18, right == null ? 16 : 12, right == null ? 18 : 14, 4);
+        return new Border
+        {
+            Background = Theme.Group,
+            CornerRadius = new CornerRadius(8),
+            Margin = new Thickness(6),
+            Child = Ui.Stack(header, body),
+        };
+    }
 
     /// <summary>
     /// Wide: timer and setup side by side, health check beside tweaks by area and this PC, the tips
@@ -576,11 +607,12 @@ public sealed class DashboardPage(MainWindow window) : PageBase
         Place(_restart, 0, 0, 2);
         Place(_pcRow1, 1, 0, 2);
         Place(_pcRow2, 2, 0, 2);
-        ArrangeRow(_pcRow1, [_boostTile, _storageTile, _protectTile], [1.15, 1, 1], wide);
+        ArrangeRow(_pcRow1, [_boostTile, _scope], [1, 1.75], wide);
         ArrangeRow(_pcRow2, [_startupTile, _procTile], [1, 1], wide);
+        ArrangeRow(_pcRow3, [_storageTile, _protectTile], [1, 1], wide);
         if (wide)
         {
-            Place(_scope, 3, 0);
+            Place(_pcRow3, 3, 0);
             Place(_setupTile, 3, 1);
             Place(_healthTile, 4, 0, 1, 2);
             Place(_areasTile, 4, 1);
@@ -589,7 +621,7 @@ public sealed class DashboardPage(MainWindow window) : PageBase
         }
         else
         {
-            Place(_scope, 3, 0, 2);
+            Place(_pcRow3, 3, 0, 2);
             Place(_healthTile, 4, 0, 2);
             Place(_setupTile, 5, 0, 2);
             Place(_areasTile, 6, 0, 2);
