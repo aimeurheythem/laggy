@@ -180,7 +180,7 @@ public partial class App : Application
             for (int i = 0; i < w.PageCount; i++)
             {
                 w.Navigate(i);
-                await Task.Delay(w.CurrentTitle.StartsWith("Uninstall") ? 9000 : 1500);
+                await Task.Delay(w.CurrentTitle.StartsWith("Uninstall") ? 9000 : w.CurrentTitle is "Cleanup" or "Startup Apps" or "Processes" or "Dashboard" ? 6000 : 1500);
                 sb.AppendLine($"page {i}: {w.CurrentTitle}");
                 Snapshot(w, Path.Combine(shots, $"{i:00}.png"));
                 if (i == 0)

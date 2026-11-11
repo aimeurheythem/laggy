@@ -481,6 +481,37 @@
             </Grid>
         </DataTemplate>
 
+
+        <!-- One running program in the Processes list -->
+        <DataTemplate x:Key="ProcessItem">
+            <Grid Height="52" Background="Transparent">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="60"/>
+                    <ColumnDefinition/>
+                    <ColumnDefinition Width="130"/>
+                    <ColumnDefinition Width="90"/>
+                    <ColumnDefinition Width="110"/>
+                    <ColumnDefinition Width="130"/>
+                </Grid.ColumnDefinitions>
+                <Grid Width="24" Height="24" HorizontalAlignment="Center">
+                    <Border CornerRadius="4" Background="#383838" Visibility="{Binding HasIcon, Converter={StaticResource InvVis}}"/>
+                    <Image Source="{Binding Icon}" Width="24" Height="24" RenderOptions.BitmapScalingMode="HighQuality"/>
+                </Grid>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                    <TextBlock Text="{Binding Name}" FontSize="14" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Protected}" FontSize="12" Foreground="{x:Static z:Theme.Dim}" TextTrimming="CharacterEllipsis"
+                               Visibility="{Binding IsProtected, Converter={StaticResource BoolVis}}"/>
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="{Binding CountText}" FontSize="12.5" Foreground="{x:Static z:Theme.Sub}" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="3" Text="{Binding CpuText}" FontFamily="Bahnschrift" FontSize="13.5" Foreground="{x:Static z:Theme.Sub}"
+                           VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                <TextBlock Grid.Column="4" Text="{Binding MemoryText}" FontFamily="Bahnschrift" FontSize="13.5" Foreground="{x:Static z:Theme.Fg}"
+                           VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                <Button Grid.Column="5" Content="End task" Style="{StaticResource BtnSubtle}" HorizontalAlignment="Right" Margin="0,0,14,0"
+                        IsEnabled="{Binding CanEnd}" Tag="end"/>
+            </Grid>
+        </DataTemplate>
+
         <!-- One tweak, as a row inside its group -->
         <DataTemplate x:Key="TweakRow">
             <Border x:Name="Row" BorderBrush="{x:Static z:Theme.Hairline}" BorderThickness="0,1,0,0" Padding="18,14,18,14" Background="Transparent">

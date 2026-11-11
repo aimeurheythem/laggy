@@ -12,7 +12,7 @@
     <ApplicationIcon>Assets\Laggy.ico</ApplicationIcon>
     <!-- The real app always runs as administrator. A self-test build (-p:SelfTest=true) runs unelevated and read-only. -->
     <ApplicationManifest Condition="'$(SelfTest)' != 'true'">app.manifest</ApplicationManifest>
-    <Version>1.2.1</Version>
+    <Version>1.4.0</Version>
     <Product>Laggy</Product>
     <AssemblyTitle>Laggy</AssemblyTitle>
     <Description>Windows 10/11 gaming and latency tuner</Description>

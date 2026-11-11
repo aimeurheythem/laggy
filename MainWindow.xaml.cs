@@ -14,6 +14,7 @@ public partial class MainWindow : Window
 
     public int PageCount => _nav.Count;
     public string CurrentTitle => _current?.Title ?? "";
+    public PageBase? CurrentPage => _current;
 
     public MainWindow()
     {
@@ -28,6 +29,9 @@ public partial class MainWindow : Window
         foreach (var c in Enum.GetValues<Category>())
             Add(TweakPage.Glyph(c), TweakPage.Name(c), () => new TweakPage(c));
         Separator();
+        Add("\uEDA2", "Cleanup", () => new CleanupPage());
+        Add("\uE768", "Startup Apps", () => new StartupPage());
+        Add("\uE9D9", "Processes", () => new ProcessesPage());
         Add("", "Uninstall Apps", () => new UninstallerPage());
         Add("", "Backup & Restore", () => new RestorePage());
 

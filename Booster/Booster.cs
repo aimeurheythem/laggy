@@ -130,14 +130,14 @@ internal static class Booster
     private static AppSettings S => AppSettings.Current;
 
     /// <summary>True when a helper needs Laggy to keep running (in the tray) after the window closes.</summary>
-    public static bool NeedsBackground => S.HoldTimer || S.AutoClean;
+    public static bool NeedsBackground => S.HoldTimer || S.AutoClean || S.SmartBoost;
 
     /// <summary>Starts or stops each helper to match the settings.</summary>
     public static void Apply()
     {
         if (TweakEngine.ReadOnly) return;
         TimerResolution.Hold(S.HoldTimer);
-        if (S.AutoClean || S.Games.Count > 0) _timer ??= new Timer(Tick, null, 2000, 4000);
+        if (S.AutoClean || S.SmartBoost || S.Games.Count > 0) _timer ??= new Timer(Tick, null, 2000, 4000);
         else
         {
             _timer?.Dispose();
@@ -164,12 +164,38 @@ internal static class Booster
         return ok;
     }
 
+    private static DateTime _lastSmartMemory = DateTime.MinValue, _lastSmartTemp = DateTime.Now;
+    private static int _highMemoryTicks;
+
+    /// <summary>
+    /// Like PC Manager's smart boost: frees memory when it stays above 90% (at most every 10 minutes),
+    /// and deletes old temporary files once an hour when they pass 1 GB. Never while one of your games runs.
+    /// </summary>
+    private static void SmartBoost()
+    {
+        if (!S.SmartBoost || Running.Count > 0) return;
+        _highMemoryTicks = SystemInfo.Memory().Load >= 90 ? _highMemoryTicks + 1 : 0;
+        if (_highMemoryTicks >= 3 && DateTime.Now - _lastSmartMemory > TimeSpan.FromMinutes(10))
+        {
+            _lastSmartMemory = DateTime.Now;
+            _highMemoryTicks = 0;
+            Log.Write($"Smart boost: freed {Ui.Size(PcHealth.FreeMemory())} of memory (usage was above 90%)");
+        }
+        if (DateTime.Now - _lastSmartTemp > TimeSpan.FromHours(1))
+        {
+            _lastSmartTemp = DateTime.Now;
+            if (Cleanup.TempSize() > 1L << 30) Log.Write($"Smart boost: deleted {Ui.Size(Cleanup.CleanTemp())} of temporary files");
+        }
+    }
+
     private static void Tick(object? _)
     {
         try
         {
             if (S.AutoClean && MemoryCleaner.Query() is { } m && m.Free < S.CleanBelowMb * Mb && m.Standby > 512 * Mb)
                 Clean("free memory low");
+
+            SmartBoost();
 
             foreach (var game in S.Games)
             {

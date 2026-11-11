@@ -184,6 +184,7 @@ public sealed class AppSettings
 {
     public bool HoldTimer { get; set; }
     public bool AutoClean { get; set; }
+    public bool SmartBoost { get; set; }
     public int CleanBelowMb { get; set; } = 1024;
     public bool RestorePointFirst { get; set; } = true;
     public List<string> Games { get; set; } = [];

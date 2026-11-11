@@ -81,6 +81,13 @@ internal static class SystemInfo
         }
     }
 
+    /// <summary>Memory in use (percent, as Task Manager shows it), total and available bytes.</summary>
+    public static (int Load, long Total, long Available) Memory()
+    {
+        var s = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
+        return GlobalMemoryStatusEx(ref s) ? ((int)s.Load, (long)s.TotalPhys, (long)s.AvailPhys) : (0, 0, 0);
+    }
+
     public static bool HasBattery => GetSystemPowerStatus(out var s) && s.BatteryFlag != 128 && s.BatteryFlag != 255;
 
     public static bool IsWindows11 => Environment.OSVersion.Version.Build >= 22000;

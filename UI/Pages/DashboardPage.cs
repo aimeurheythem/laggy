@@ -63,11 +63,13 @@ public sealed class DashboardPage(MainWindow window) : PageBase
         _winsGrid = new Grid();
         _winsTile = Tile("Bigger wins outside Windows", _winsGrid);
 
+        BuildPcManager();
+
         _bento = new Grid { Margin = new Thickness(-6) };
         _bento.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
         _bento.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
-        for (int i = 0; i < 7; i++) _bento.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        foreach (var tile in new FrameworkElement[] { _restart, _scope, _healthTile, _setupTile, _areasTile, _pcTile, _winsTile })
+        for (int i = 0; i < 9; i++) _bento.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        foreach (var tile in new FrameworkElement[] { _restart, _pcRow1, _pcRow2, _scope, _healthTile, _setupTile, _areasTile, _pcTile, _winsTile })
             _bento.Children.Add(tile);
         Arrange(wide: true);
         // Two columns when there's room; one column on a narrow window.
@@ -86,6 +88,300 @@ public sealed class DashboardPage(MainWindow window) : PageBase
         UpdateRestart();
         _hold.IsChecked = S.HoldTimer;
         _ = UpdateHealth();
+        UpdateLive();
+        _ = UpdateStorage();
+        _ = UpdateProtection();
+        _ = UpdateStartup();
+        _live.Start();
+    }
+
+    public override void Hidden() => _live.Stop();
+
+    // ---------------------------------------------------------------- PC Manager style tiles
+
+    private Grid _pcRow1 = null!, _pcRow2 = null!;
+    private Border _boostTile = null!, _storageTile = null!, _protectTile = null!, _startupTile = null!, _procTile = null!;
+    private RingGauge _ring = null!;
+    private TextBlock _boostResult = null!, _diskText = null!, _tempText = null!, _startupText = null!, _memoryText = null!;
+    private ColumnDefinition _diskUsed = null!, _diskFree = null!;
+    private StackPanel _protect = null!, _startupList = null!, _procList = null!;
+    private readonly ProcessMonitor _procMonitor = new();
+    private readonly System.Windows.Threading.DispatcherTimer _live = new() { Interval = TimeSpan.FromSeconds(3) };
+    private bool _sampling;
+
+    private static string Amount(long bytes) => bytes > 0 ? Ui.Size(bytes) : "0 MB";
+
+    private static string Age(DateTime when)
+    {
+        int days = (int)(DateTime.Today - when.Date).TotalDays;
+        return days <= 0 ? "Today" : days == 1 ? "Yesterday" : $"{days} days ago";
+    }
+
+    private static Border Padded(UIElement child) => new() { Padding = new Thickness(18, 6, 18, 16), Child = child };
+
+    private void BuildPcManager()
+    {
+        _live.Tick += (_, _) => UpdateLive();
+
+        // Boost: memory ring and one button.
+        _ring = new RingGauge { Caption = "memory used", Margin = new Thickness(0, 0, 22, 0), VerticalAlignment = VerticalAlignment.Center };
+        _memoryText = Ui.Txt("", 12.5, Theme.Dim, null, new Thickness(0, 4, 0, 0));
+        _boostResult = Ui.Txt("", 12.5, Theme.Good, null, new Thickness(0, 8, 0, 0));
+        _boostResult.Visibility = Visibility.Collapsed;
+        var boost = Ui.AsyncBtn("Boost", Boost, "BtnPrimary");
+        boost.Margin = new Thickness(0, 12, 0, 0);
+        boost.HorizontalAlignment = HorizontalAlignment.Left;
+        boost.MinWidth = 110;
+        var smart = Ui.Switch(S.SmartBoost, on =>
+        {
+            S.SmartBoost = on;
+            S.Save();
+            Booster.Apply();
+        });
+        var smartLabel = Ui.Txt("Smart boost", 13, Theme.Sub, null, new Thickness(0, 0, 12, 0));
+        smartLabel.VerticalAlignment = VerticalAlignment.Center;
+        var smartRow = Ui.Line(smartLabel, smart);
+        smartRow.Margin = new Thickness(0, 12, 0, 0);
+        smartRow.ToolTip = "Boosts by itself when memory stays above 90%, and deletes temporary files once an hour when they pass 1 GB. Never while one of your games runs.";
+        if (TweakEngine.ReadOnly) boost.IsEnabled = smart.IsEnabled = false;
+        var boostText = Ui.Stack(
+            Ui.Sub("Frees memory that background programs aren't using and deletes old temporary files.", new Thickness(0)),
+            _memoryText, boost, _boostResult, smartRow);
+        var boostBody = new Grid();
+        boostBody.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        boostBody.ColumnDefinitions.Add(new ColumnDefinition());
+        Grid.SetColumn(boostText, 1);
+        boostBody.Children.Add(_ring);
+        boostBody.Children.Add(boostText);
+        _boostTile = Tile("Boost", Padded(boostBody));
+
+        // Storage: system drive and temporary files.
+        _diskText = Ui.Txt("", 12.5, Theme.Sub, null, new Thickness(0, 2, 0, 0));
+        var bar = new Grid { Height = 6, Margin = new Thickness(0, 8, 0, 14) };
+        _diskUsed = new ColumnDefinition { Width = new GridLength(0.001, GridUnitType.Star) };
+        _diskFree = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
+        bar.ColumnDefinitions.Add(_diskUsed);
+        bar.ColumnDefinitions.Add(_diskFree);
+        var track = new Border { Background = Theme.Control, CornerRadius = new CornerRadius(3) };
+        Grid.SetColumnSpan(track, 2);
+        bar.Children.Add(track);
+        bar.Children.Add(new Border { Background = Theme.Accent, CornerRadius = new CornerRadius(3) });
+        _tempText = new TextBlock { FontFamily = Theme.Display, FontSize = 14, Foreground = Theme.Fg, Text = "…" };
+        var deep = Ui.Btn("Deep cleanup", () => window.NavigateTo("Cleanup"));
+        deep.Margin = new Thickness(0, 14, 8, 0);
+        var large = Ui.Btn("Large files", () =>
+        {
+            window.NavigateTo("Cleanup");
+            if (window.CurrentPage is CleanupPage cleanup)
+                Application.Current.Dispatcher.BeginInvoke(cleanup.ShowLargeFiles, System.Windows.Threading.DispatcherPriority.Loaded);
+        });
+        large.Margin = new Thickness(0, 14, 0, 0);
+        _storageTile = Tile("Storage", Padded(Ui.Stack(
+            Ui.Title($"Local disk ({SystemDrive.TrimEnd('\\')})"), _diskText, bar,
+            Ui.TwoCol(Ui.Txt("Temporary files", 13.5), _tempText),
+            Ui.Line(deep, large))));
+
+        // Protection
+        _protect = new StackPanel();
+        _protect.Children.Add(Ui.Sub("Checking…", new Thickness(18, 0, 18, 16)));
+        _protectTile = Tile("Protection", _protect);
+
+        // Startup apps
+        _startupText = Ui.Sub("", new Thickness(0));
+        _startupList = new StackPanel();
+        var manageStartup = Ui.Btn("Manage", () => window.NavigateTo("Startup Apps"), "BtnSubtle");
+        _startupTile = Tile("Startup apps", Ui.Stack(Padded(Ui.TwoCol(_startupText, manageStartup)), _startupList));
+        _startupTile.Padding = new Thickness(0, 0, 0, 6);
+
+        // Processes
+        _procList = new StackPanel();
+        var manageProcesses = Ui.Btn("Manage", () => window.NavigateTo("Processes"), "BtnSubtle");
+        _procTile = Tile("Processes", Ui.Stack(Padded(Ui.TwoCol(Ui.Sub("Using the most memory now", new Thickness(0)), manageProcesses)), _procList));
+        _procTile.Padding = new Thickness(0, 0, 0, 6);
+
+        _pcRow1 = new Grid();
+        _pcRow2 = new Grid();
+        foreach (var t in new[] { _boostTile, _storageTile, _protectTile }) _pcRow1.Children.Add(t);
+        foreach (var t in new[] { _startupTile, _procTile }) _pcRow2.Children.Add(t);
+    }
+
+    private static string SystemDrive => Path.GetPathRoot(Environment.SystemDirectory) ?? @"C:\";
+
+    /// <summary>Tiles side by side with the given widths, or stacked on a narrow window.</summary>
+    private static void ArrangeRow(Grid row, Border[] tiles, double[] widths, bool wide)
+    {
+        row.ColumnDefinitions.Clear();
+        row.RowDefinitions.Clear();
+        for (int i = 0; i < tiles.Length; i++)
+        {
+            if (wide) row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(widths[i], GridUnitType.Star) });
+            else row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetColumn(tiles[i], wide ? i : 0);
+            Grid.SetRow(tiles[i], wide ? 0 : i);
+        }
+    }
+
+    private void UpdateLive()
+    {
+        var (load, total, available) = SystemInfo.Memory();
+        _ring.Value = load;
+        _memoryText.Text = $"{Ui.Size(total - available)} of {Ui.Size(total)} in use";
+        _ = UpdateProcesses();
+    }
+
+    private async Task Boost()
+    {
+        if (TweakEngine.ReadOnly) return;
+        var result = await PcHealth.BoostAsync();
+        _boostResult.Text = $"Freed {Amount(result.MemoryFreed)} of memory and {Amount(result.TempFreed)} of temporary files.";
+        _boostResult.Visibility = Visibility.Visible;
+        UpdateLive();
+        await UpdateStorage();
+    }
+
+    private async Task UpdateStorage()
+    {
+        try
+        {
+            var drive = new DriveInfo(SystemDrive);
+            long used = drive.TotalSize - drive.AvailableFreeSpace;
+            _diskText.Text = $"{Ui.Size(used)} used of {Ui.Size(drive.TotalSize)}, {Ui.Size(drive.AvailableFreeSpace)} free";
+            double p = drive.TotalSize > 0 ? used * 100.0 / drive.TotalSize : 0;
+            _diskUsed.Width = new GridLength(Math.Max(p, 0.001), GridUnitType.Star);
+            _diskFree.Width = new GridLength(Math.Max(100 - p, 0.001), GridUnitType.Star);
+        }
+        catch { _diskText.Text = ""; }
+        long temp = await Task.Run(Cleanup.TempSize);
+        _tempText.Text = Amount(temp);
+    }
+
+    private async Task UpdateProtection()
+    {
+        var p = await PcHealth.ProtectionAsync();
+        _protect.Children.Clear();
+        void Row(bool ok, string title, string value, string? fix = null, Func<Task>? action = null)
+        {
+            var icon = Ui.Icon(ok ? "\uE73E" : "\uE7BA", 14, ok ? Theme.Good : Theme.Caution);
+            icon.Margin = new Thickness(0, 0, 12, 0);
+            var v = Ui.Txt(value, 12.5, Theme.Sub);
+            v.VerticalAlignment = VerticalAlignment.Center;
+            var right = Ui.Line(v);
+            if (fix != null && action != null && !TweakEngine.ReadOnly)
+            {
+                var b = Ui.AsyncBtn(fix, action, "BtnSubtle");
+                b.Padding = new Thickness(10, 3, 10, 4);
+                b.MinHeight = 26;
+                b.FontSize = 12.5;
+                right.Children.Add(b);
+            }
+            var line = Ui.TwoCol(Ui.Line(icon, Ui.Txt(title, 13.5)), right);
+            _protect.Children.Add(new Border
+            {
+                BorderBrush = Theme.Hairline,
+                BorderThickness = new Thickness(0, _protect.Children.Count == 0 ? 0 : 1, 0, 0),
+                Padding = new Thickness(18, 9, 14, 9),
+                Child = line,
+            });
+        }
+
+        Row(p.AntivirusOn, "Antivirus", p.AntivirusOn ? "On" : "Off",
+            p.AntivirusOn ? null : "Open", () => { PcHealth.Open("windowsdefender:"); return Task.CompletedTask; });
+        Row(p.FirewallOn, "Firewall", p.FirewallOn ? "On" : "Off",
+            p.FirewallOn ? null : "Open", () => { PcHealth.Open("windowsdefender://network"); return Task.CompletedTask; });
+        bool updateOk = p.LastUpdate is { } u && DateTime.Now - u < TimeSpan.FromDays(35);
+        Row(updateOk, "Updates", p.LastUpdate is { } lu ? Age(lu) : "Unknown",
+            updateOk ? null : "Check", () => { PcHealth.Open("ms-settings:windowsupdate"); return Task.CompletedTask; });
+        bool pointOk = p.LastRestorePoint is { } rp && DateTime.Now - rp < TimeSpan.FromDays(7);
+        Row(pointOk, "Restore point", p.LastRestorePoint is { } r ? Age(r) : "None", pointOk ? null : "Create", async () =>
+        {
+            Hub.ShowBanner("Creating a Windows restore point. This takes about 30 seconds.");
+            await RestorePoint.CreateAsync("Laggy restore point");
+            Hub.ShowBanner(null);
+            await PcHealth.ProtectionAsync(fresh: true);
+            await UpdateProtection();
+        });
+    }
+
+    private async Task UpdateStartup()
+    {
+        var apps = await Task.Run(() =>
+        {
+            var list = StartupApps.Load();
+            var memory = StartupApps.MemoryByPath();
+            foreach (var a in list)
+            {
+                a.MemoryNow = a.ExePath != null ? memory.GetValueOrDefault(a.ExePath) : 0;
+                a.Icon = NativeFiles.Icon(a.ExePath);
+            }
+            return list;
+        });
+        int on = apps.Count(a => a.Enabled);
+        _startupText.Text = apps.Count == 0 ? "Nothing starts with Windows" : $"{on} of {apps.Count} apps start with Windows";
+        _startupList.Children.Clear();
+        foreach (var app in apps.OrderByDescending(a => a.Enabled).ThenByDescending(a => a.MemoryNow).Take(4))
+        {
+            var icon = new Image { Source = app.Icon, Width = 20, Height = 20, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+            var name = Ui.Txt(app.Name, 13.5);
+            name.TextTrimming = TextTrimming.CharacterEllipsis;
+            name.TextWrapping = TextWrapping.NoWrap;
+            var toggle = new ToggleButton { Style = Ui.S("Switch"), IsChecked = app.Enabled, IsEnabled = !TweakEngine.ReadOnly };
+            toggle.Click += async (_, _) =>
+            {
+                bool want = toggle.IsChecked == true;
+                toggle.IsEnabled = false;
+                try { await Task.Run(() => StartupApps.SetEnabled(app, want)); } catch { }
+                toggle.IsChecked = app.Enabled;
+                toggle.IsEnabled = true;
+                _ = UpdateStartup();
+            };
+            var memory = Ui.Txt(app.MemoryNow > 0 ? Ui.Size(app.MemoryNow) : "", 12.5, Theme.Dim, null, new Thickness(0, 0, 14, 0));
+            memory.VerticalAlignment = VerticalAlignment.Center;
+            _startupList.Children.Add(new Border
+            {
+                BorderBrush = Theme.Hairline,
+                BorderThickness = new Thickness(0, 1, 0, 0),
+                Padding = new Thickness(18, 8, 18, 8),
+                Child = Ui.TwoCol(Ui.Line(icon, name), Ui.Line(memory, toggle)),
+            });
+        }
+    }
+
+    private async Task UpdateProcesses()
+    {
+        if (_sampling) return;
+        _sampling = true;
+        try
+        {
+            var top = await Task.Run(() => _procMonitor.Take().OrderByDescending(s => s.Memory).Take(4).ToList());
+            _procList.Children.Clear();
+            foreach (var s in top)
+            {
+                var name = Ui.Txt(s.Name + (s.Pids.Count > 1 ? $"  ({s.Pids.Count})" : ""), 13.5);
+                name.TextTrimming = TextTrimming.CharacterEllipsis;
+                name.TextWrapping = TextWrapping.NoWrap;
+                var size = new TextBlock { Text = Ui.Size(s.Memory), FontFamily = Theme.Display, FontSize = 13.5, Foreground = Theme.Fg, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+                var end = Ui.AsyncBtn("End task", async () =>
+                {
+                    if (!Dialog.Ask($"End {s.Name}?", (s.Pids.Count > 1 ? $"All {s.Pids.Count} of its processes close. " : "") + "Anything not saved in it is lost.", "End task", danger: true)) return;
+                    int failed = await Task.Run(() => ProcessMonitor.End(s.Pids));
+                    Log.Write($"Ended {s.Name} from the dashboard" + (failed > 0 ? $", {failed} refused" : ""));
+                    UpdateLive();
+                }, "BtnSubtle");
+                end.Padding = new Thickness(10, 3, 10, 4);
+                end.MinHeight = 26;
+                end.FontSize = 12.5;
+                end.IsEnabled = s.Protected == null && !TweakEngine.ReadOnly;
+                if (s.Protected != null) end.ToolTip = s.Protected;
+                _procList.Children.Add(new Border
+                {
+                    BorderBrush = Theme.Hairline,
+                    BorderThickness = new Thickness(0, 1, 0, 0),
+                    Padding = new Thickness(18, 6, 14, 6),
+                    Child = Ui.TwoCol(name, Ui.Line(size, end)),
+                });
+            }
+        }
+        finally { _sampling = false; }
     }
 
     // ---------------------------------------------------------------- the live measurement
@@ -276,25 +572,29 @@ public sealed class DashboardPage(MainWindow window) : PageBase
             Grid.SetColumnSpan(tile, colSpan);
             Grid.SetRowSpan(tile, rowSpan);
         }
+        // The PC Manager rows span the whole width; inside them the tiles sit side by side or stack.
+        Place(_restart, 0, 0, 2);
+        Place(_pcRow1, 1, 0, 2);
+        Place(_pcRow2, 2, 0, 2);
+        ArrangeRow(_pcRow1, [_boostTile, _storageTile, _protectTile], [1.15, 1, 1], wide);
+        ArrangeRow(_pcRow2, [_startupTile, _procTile], [1, 1], wide);
         if (wide)
         {
-            Place(_restart, 0, 0, 2);
-            Place(_scope, 1, 0);
-            Place(_setupTile, 1, 1);
-            Place(_healthTile, 2, 0, 1, 2);
-            Place(_areasTile, 2, 1);
-            Place(_pcTile, 3, 1);
-            Place(_winsTile, 4, 0, 2);
+            Place(_scope, 3, 0);
+            Place(_setupTile, 3, 1);
+            Place(_healthTile, 4, 0, 1, 2);
+            Place(_areasTile, 4, 1);
+            Place(_pcTile, 5, 1);
+            Place(_winsTile, 6, 0, 2);
         }
         else
         {
-            Place(_restart, 0, 0, 2);
-            Place(_scope, 1, 0, 2);
-            Place(_healthTile, 2, 0, 2);
-            Place(_setupTile, 3, 0, 2);
-            Place(_areasTile, 4, 0, 2);
-            Place(_pcTile, 5, 0, 2);
-            Place(_winsTile, 6, 0, 2);
+            Place(_scope, 3, 0, 2);
+            Place(_healthTile, 4, 0, 2);
+            Place(_setupTile, 5, 0, 2);
+            Place(_areasTile, 6, 0, 2);
+            Place(_pcTile, 7, 0, 2);
+            Place(_winsTile, 8, 0, 2);
         }
         // Tiles in the right column fill their cell, so the two columns end level.
         _setupTile.VerticalAlignment = _areasTile.VerticalAlignment = _pcTile.VerticalAlignment = VerticalAlignment.Stretch;
