@@ -39,6 +39,34 @@ public sealed class RegChange(RegistryHive hive, string path, string name, objec
     }
 }
 
+/// <summary>
+/// One bit of a number Windows stores as text, such as the accessibility "Flags" values. Windows
+/// rewrites the other bits itself (it drops the "available" bit when it saves them), so only this bit
+/// is checked and changed.
+/// </summary>
+public sealed class FlagBitChange(RegistryHive hive, string path, string name, int bit, bool set, int fallback) : IChange
+{
+    private int Current => Reg.Get(hive, path, name) switch
+    {
+        int i => i,
+        string s when int.TryParse(s.Trim(), out var v) => v,
+        _ => fallback,
+    };
+
+    public bool IsApplied() => ((Current & bit) != 0) == set;
+    public JsonNode? Capture() => Reg.Snap(hive, path, name);
+    public void Apply() => Write(set);
+
+    public void Restore(JsonNode? saved)
+    {
+        if (saved != null) Reg.Unsnap(hive, path, name, saved);
+        else Write(!set);
+    }
+
+    private void Write(bool on) =>
+        Reg.Set(hive, path, name, (on ? Current | bit : Current & ~bit).ToString(), RegistryValueKind.String);
+}
+
 /// <summary>A Windows service's start type (2 automatic, 3 manual, 4 disabled). Missing services are skipped.</summary>
 public sealed class ServiceChange(string name, int on, int def, bool defDelayed = false) : IChange
 {

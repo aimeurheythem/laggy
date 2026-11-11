@@ -47,22 +47,24 @@ internal static class Live
     public static void Accessibility()
     {
         const string a = @"Control Panel\Accessibility\";
+        const uint hotkey = 0x4; // the shortcut bit; every other bit stays as Windows has it right now
+        uint Merge(uint live, string key, int fallback) => (live & ~hotkey) | ((uint)Num(a + key, "Flags", fallback) & hotkey);
         var sticky = new FlagsInfo { Size = 8 };
         if (SystemParametersInfo(0x003A, 8, ref sticky, 0))
         {
-            sticky.Flags = (uint)Num(a + "StickyKeys", "Flags", 510);
+            sticky.Flags = Merge(sticky.Flags, "StickyKeys", 510);
             SystemParametersInfo(0x003B, 8, ref sticky, SpifUpdate);
         }
         var toggle = new FlagsInfo { Size = 8 };
         if (SystemParametersInfo(0x0034, 8, ref toggle, 0))
         {
-            toggle.Flags = (uint)Num(a + "ToggleKeys", "Flags", 62);
+            toggle.Flags = Merge(toggle.Flags, "ToggleKeys", 62);
             SystemParametersInfo(0x0035, 8, ref toggle, SpifUpdate);
         }
         var filter = new FilterKeys { Size = 24 };
         if (SystemParametersInfo(0x0032, 24, ref filter, 0))
         {
-            filter.Flags = (uint)Num(a + "Keyboard Response", "Flags", 126);
+            filter.Flags = Merge(filter.Flags, "Keyboard Response", 126);
             SystemParametersInfo(0x0033, 24, ref filter, SpifUpdate);
         }
     }

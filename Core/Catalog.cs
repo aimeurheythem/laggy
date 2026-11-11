@@ -68,7 +68,13 @@ internal static class Catalog
             Id = "input.sticky", Category = Category.Input, Impact = Impact.Low, Live = Laggy.Live.Accessibility,
             Title = "No Sticky Keys pop-ups mid-game",
             Description = "Pressing Shift five times (or holding it) no longer throws you out of the game to ask about Sticky Keys or Filter Keys. The features themselves still work from Settings.",
-            Changes = [U(Access + "StickyKeys", "Flags", "506", "510"), U(Access + "Keyboard Response", "Flags", "122", "126"), U(Access + "ToggleKeys", "Flags", "58", "62")],
+            // Bit 0x4 is "the keyboard shortcut is active" for Sticky, Filter and Toggle Keys.
+            Changes =
+            [
+                new FlagBitChange(RegistryHive.CurrentUser, Access + "StickyKeys", "Flags", 0x4, set: false, fallback: 510),
+                new FlagBitChange(RegistryHive.CurrentUser, Access + "Keyboard Response", "Flags", 0x4, set: false, fallback: 126),
+                new FlagBitChange(RegistryHive.CurrentUser, Access + "ToggleKeys", "Flags", 0x4, set: false, fallback: 62),
+            ],
         },
         new()
         {
