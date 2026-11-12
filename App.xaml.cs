@@ -104,6 +104,7 @@ public partial class App : Application
         _tray = new Tray(ShowMain, ExitApp);
         Net.NetServices.Guard.Notify += Tray.Notify;
         _ = Net.NetServices.Guard.StartAsync();
+        Net.NetServices.Live.Apply();
         if (!e.Args.Contains("--tray")) ShowMain();
     }
 
@@ -123,7 +124,7 @@ public partial class App : Application
     private void Main_Closing(object? sender, CancelEventArgs e)
     {
         if (_exiting) return;
-        if (Booster.NeedsBackground || Net.NetSettings.Current.GuardEnabled || (Dock.Current.Enabled && Dock.Supported))
+        if (Booster.NeedsBackground || Net.NetSettings.Current.GuardEnabled || Net.NetSettings.Current.LiveEnabled || (Dock.Current.Enabled && Dock.Supported))
         {
             // The timer and memory helpers only work while Laggy runs; the dock needs Laggy to come back after Explorer restarts.
             e.Cancel = true;
@@ -147,6 +148,7 @@ public partial class App : Application
     private void Cleanup()
     {
         Booster.Stop();
+        Net.NetServices.Live.Stop();
         Net.NetServices.Guard.Stop();
         Net.NetServices.Traffic.Dispose();
         _tray?.Dispose();

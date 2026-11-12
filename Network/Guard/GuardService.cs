@@ -138,7 +138,7 @@ public sealed class GuardService(IGameDetector games, IQosStore qos, ITrafficMon
         if (S.GuardPauseOneDrive && Hogs.PauseOneDrive(_journal, running)) hogs.Add("OneDrive paused");
 
         _monitoring = monitor.Start();
-        if (_monitoring) monitor.Sample(); // start the rate window now
+        if (_monitoring) monitor.Sample(nameof(GuardService)); // start the rate window now
         double limitMbps = _limitBps / 1e6;
         Log.Write($"Bandwidth Guard on for {game.Name}: {_mode}, other apps limited to {limitMbps:0.#} Mbps upload");
         Publish(error: error);
@@ -158,7 +158,7 @@ public sealed class GuardService(IGameDetector games, IQosStore qos, ITrafficMon
         double limitMbps = _limitBps / 1e6, heavy = GuardPlan.HeavyMbps(limitMbps);
         var apps = new List<GuardApp>();
         var newCaps = new List<QosPolicy>();
-        foreach (var t in monitor.Sample().Take(12))
+        foreach (var t in monitor.Sample(nameof(GuardService)).Take(12))
         {
             var state = t.Exe.Equals(gameExe, StringComparison.OrdinalIgnoreCase) || _game.Pids.Intersect(t.Pids).Any() ? GuardAppState.Game
                 : free.Contains(t.Exe) ? GuardAppState.NeverLimit

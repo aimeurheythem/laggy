@@ -16,6 +16,9 @@ internal static class NetServices
     public static readonly ITrafficMonitor Traffic = new EtwTrafficMonitor();
     public static readonly GuardService Guard = new(Games, Qos, Traffic, () => Config);
 
+    public static readonly IGeoIp Geo = new IpInfoGeoIp(Config.GeoIp);
+    public static readonly LiveMonitor Live = new(Games, Pinger, Traffic, Adapters, Geo, () => Config);
+
     public static GuardCheck GuardCheck() => new(Qos, Pinger, Adapters, Config);
 
     public static IDiagnoser Diagnoser() => new Diagnoser(Config, Adapters, Pinger,

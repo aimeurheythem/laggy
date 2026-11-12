@@ -68,6 +68,8 @@ public sealed class NetSettings
 
     /// <summary>Bandwidth Guard turns on by itself when a game starts.</summary>
     public bool GuardEnabled { get; set; }
+    /// <summary>Watch matches: 1 ping per second to router, ISP and server, spikes with causes, sessions saved.</summary>
+    public bool LiveEnabled { get; set; }
     /// <summary>Other apps share this percentage of the measured upload during a match (50 to 95).</summary>
     public int GuardLimitPercent { get; set; } = 75;
     public bool GuardPauseOneDrive { get; set; } = true;

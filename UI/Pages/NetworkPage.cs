@@ -6,7 +6,7 @@ namespace Laggy;
 /// <summary>The network optimizer: diagnostics, Bandwidth Guard, live match monitor, regions, DNS and reports, one tab each.</summary>
 public sealed class NetworkPage : PageBase
 {
-    private readonly List<NetTab> _tabs = [new DiagnoseTab(), new GuardTab()];
+    private readonly List<NetTab> _tabs = [new DiagnoseTab(), new GuardTab(), new LiveTab()];
     private readonly ContentControl _body = new() { Focusable = false };
     private NetTab? _current;
     private bool _visible;

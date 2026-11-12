@@ -15,8 +15,8 @@ public interface ITrafficMonitor : IDisposable
     string? Error { get; }
     bool Start();
     void Stop();
-    /// <summary>Upload and download per app since the previous call, busiest first.</summary>
-    List<AppTraffic> Sample();
+    /// <summary>Upload and download per app since this <paramref name="owner"/>'s previous call, busiest first.</summary>
+    List<AppTraffic> Sample(string owner);
     /// <summary>Public remote addresses the given processes exchanged UDP packets with, by packet count.</summary>
     Dictionary<IPAddress, long> UdpPeers(IReadOnlyCollection<int> pids);
 }
@@ -31,7 +31,7 @@ public sealed class EtwTrafficMonitor : ITrafficMonitor
 
     private sealed class Counts
     {
-        public long Sent, Received, LastSent, LastReceived;
+        public long Sent, Received;
     }
 
     private readonly object _gate = new();
@@ -39,7 +39,8 @@ public sealed class EtwTrafficMonitor : ITrafficMonitor
     private readonly Dictionary<(int Pid, IPAddress Peer), long> _udpPeers = [];
     private TraceEventSession? _session;
     private Thread? _thread;
-    private DateTime _lastSample = DateTime.UtcNow;
+    /// <summary>Each caller (the Guard, the live monitor) gets its own rate window.</summary>
+    private readonly Dictionary<string, (DateTime At, Dictionary<int, (long Sent, long Received)> Seen)> _owners = [];
     private int _users;
 
     public bool Running => _session != null;
@@ -81,7 +82,6 @@ public sealed class EtwTrafficMonitor : ITrafficMonitor
                 _session = session;
                 _users = 1;
             }
-            _lastSample = DateTime.UtcNow;
             _thread = new Thread(() =>
             {
                 try { session.Source.Process(); }
@@ -137,6 +137,7 @@ public sealed class EtwTrafficMonitor : ITrafficMonitor
             _users = 0;
             _byPid.Clear();
             _udpPeers.Clear();
+            _owners.Clear();
         }
         if (session == null) return;
         try { session.Dispose(); } catch { }
@@ -168,31 +169,36 @@ public sealed class EtwTrafficMonitor : ITrafficMonitor
         }
     }
 
-    public List<AppTraffic> Sample()
+    public List<AppTraffic> Sample(string owner)
     {
         var now = DateTime.UtcNow;
-        double seconds = Math.Max(0.2, (now - _lastSample).TotalSeconds);
-        _lastSample = now;
         var names = ProcessTable.Names();
         var perExe = new Dictionary<string, (List<int> Pids, long Up, long Down)>(StringComparer.OrdinalIgnoreCase);
+        double seconds;
         lock (_gate)
         {
+            bool fresh = !_owners.TryGetValue(owner, out var o);
+            var (at, seen) = fresh ? (now, new Dictionary<int, (long Sent, long Received)>()) : o;
+            seconds = Math.Max(0.2, (now - at).TotalSeconds);
+            var next = new Dictionary<int, (long Sent, long Received)>(_byPid.Count);
             foreach (var (pid, c) in _byPid.ToList())
             {
-                long up = c.Sent - c.LastSent, down = c.Received - c.LastReceived;
-                c.LastSent = c.Sent;
-                c.LastReceived = c.Received;
                 if (!names.TryGetValue(pid, out var name))
                 {
                     _byPid.Remove(pid); // the process has exited
                     continue;
                 }
+                next[pid] = (c.Sent, c.Received);
+                var last = seen.GetValueOrDefault(pid);
+                long up = c.Sent - last.Sent, down = c.Received - last.Received;
+                if (fresh) continue; // the first call only starts this owner's window
                 if (up == 0 && down == 0) continue;
                 var exe = ProcessTable.Exe(name);
                 var e = perExe.GetValueOrDefault(exe, ([], 0, 0));
                 e.Pids.Add(pid);
                 perExe[exe] = (e.Pids, e.Up + up, e.Down + down);
             }
+            _owners[owner] = (now, next);
         }
         return perExe.Select(kv => new AppTraffic(kv.Key, kv.Value.Pids.ToArray(), kv.Value.Up * 8 / seconds / 1e6, kv.Value.Down * 8 / seconds / 1e6))
             .OrderByDescending(a => a.UpMbps + a.DownMbps).ToList();

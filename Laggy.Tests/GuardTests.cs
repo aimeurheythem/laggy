@@ -104,7 +104,7 @@ internal sealed class FakeTraffic : ITrafficMonitor
     public string? Error => null;
     public bool Start() => Running = true;
     public void Stop() => Running = false;
-    public List<AppTraffic> Sample() => Next;
+    public List<AppTraffic> Sample(string owner) => Next;
     public Dictionary<IPAddress, long> UdpPeers(IReadOnlyCollection<int> pids) => [];
     public void Dispose() { }
 }

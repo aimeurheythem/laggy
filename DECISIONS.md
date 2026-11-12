@@ -93,3 +93,17 @@ What was chosen and why, one or two lines each. Newest decisions are added at th
 - **Hourly background test** runs inside Laggy (tray) instead of a scheduled task: 20 pings each to the router, 1.1.1.1 and the best region, about 30 seconds of very light traffic, skipped while a game runs. Off by default. Speed tests are never part of it.
 - **Best hours to play** groups those results by hour of day (score as in Regions) and highlights the three best hours.
 - **Export** to JSON or CSV with a save dialog.
+
+## Phase 3: Live monitor
+
+- **Off by default.** "Watch my matches" keeps Laggy in the tray when the window closes, which changes how Laggy behaves today. So it is a switch the user turns on.
+- **Three lines, one per second:** your router (TCP port 80 if it ignores ping), your ISP's first public router (from the latest route test, else found with TTL pings), and the game server. About 3 pings per second, no overlay, nothing inside the game.
+- **Game server = the public address the game exchanged the most UDP packets with** (at least 50), from ETW. Checked at second 10, then every 15 s, so a server change is picked up. ETW needs administrator rights; without them the tab says so and the router and ISP lines still work.
+- **Server that ignores ping:** many game servers drop ICMP. If the server answers none of its first 10 pings, the graph uses the internet target (the route test target) and says so. Laggy never sends anything to the game's own port.
+- **Spike rule:** a lost reply, or a reply above the last minute's median plus max(15 ms, 3 x jitter). Needs 10 replies of history first. A run of bad seconds counts as one spike.
+- **Cause, checked in this order:** router spiked too (your PC or home network), another app used at least a third of the measured upload or 20 Mbps download (named), the ISP's first router spiked too (your ISP), else the server or the route to it. These are likely causes from what was measured in that second, and the text says "likely".
+- **GeoIP:** ipinfo.io free endpoint, only the game server's address is sent, cached in Network\geoip-cache.json. The URL lives in network-config.json.
+- **Sessions:** saved to Network\sessions when a watched match lasts at least 60 s. Servers seen are remembered per game in learned-servers.json (20 most recent) for the Regions tab.
+- **Tray:** the tooltip shows "Laggy: <game> <ping> ms" during a match. No balloon per spike, to avoid noise during play.
+- **Shared ETW session:** the Guard and the live monitor share one kernel session. Each gets its own traffic rate window (`Sample(owner)`), and the session is released only when both have stopped.
+- **Not verifiable here:** ETW server detection needs an elevated Laggy and a real match. The loop itself is covered by an integration test against the real router.
