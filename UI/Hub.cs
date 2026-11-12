@@ -235,5 +235,10 @@ internal static class Hub
             return;
         await ApplyMany(list, false);
         if (guard) await Net.NetServices.Guard.RevertAllAsync();
+        if (Net.NetSettings.Current.Profile != null)
+        {
+            Net.NetSettings.Current.Profile = null; // everything it changed was just undone
+            Net.NetSettings.Current.Save();
+        }
     }
 }

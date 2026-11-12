@@ -145,3 +145,12 @@ What was chosen and why, one or two lines each. Newest decisions are added at th
 - **Recommend revert when worse:** if turning a tweak on made ping worse and it's still on, the row says so and offers "Undo it". The reverse case offers "Turn it back on". A Placebo-risk tweak with no difference says plainly that it doesn't matter either way.
 - **Trials are saved** in tweak-trials.json (last 300). A 5-second test is noisy; the threshold is there so noise reads as "no difference".
 - **Not verifiable here:** switching and measuring need an elevated Laggy. The verdict rules, the DSCP create and remove logic, and the Guard skip are unit-tested.
+
+## Phase 7: Game profiles
+
+- **Where:** the profiles sit at the top of the tab that holds the network tweaks, renamed "Optimize". So the page has seven tabs: Diagnose, Bandwidth Guard, Live, Regions, DNS, Optimize, Reports. The agreed list had six; the Phase 6 tweaks and the Phase 7 "Optimize for <game>" button needed a home, and one tab for both keeps them together, because a profile is a set of those tweaks.
+- **Profile = config entry:** each game (CS2, Valorant, Fortnite, FC 27, eFootball) and "Any game" (generic) has a profile in network-config.json: which catalog tweaks, whether to turn on Bandwidth Guard, the Guard's share for other apps, and a tip. Unknown games use the generic profile.
+- **"Optimize for <game>":** shows what will be turned on and what is already on, asks once, measures ping (5 s), turns on only the tweaks that are off (through Hub.Toggle: restore point, backup, undo), turns on the Guard with the profile's share, waits for the link to settle, measures again and shows the verdict like a tweak trial. Blocked while a game runs.
+- **Undo profile:** ProfileState (in Network\settings.json) records the tweaks the profile actually turned on and how the Guard was set before. Undo turns off only those tweaks (tweaks that were already on stay on) and puts the Guard's switch and share back. Undo everything also clears the profile state.
+- **Honesty:** the Guard only acts during a match, so the before/after note says it isn't part of that measurement. If ping got worse, the tab recommends Undo profile and then trying the tweaks one at a time.
+- **All five game profiles use the same four tweaks today** (Game Mode, no background recording, adapter never saves power, no update uploading). What really differs per game is the Guard share (70% for the jitter-sensitive football games) and the tip. Nothing game-specific is invented beyond that.
