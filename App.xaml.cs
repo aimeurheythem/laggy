@@ -102,6 +102,8 @@ public partial class App : Application
         Booster.Apply();
         Dock.Apply();
         _tray = new Tray(ShowMain, ExitApp);
+        Net.NetServices.Guard.Notify += Tray.Notify;
+        _ = Net.NetServices.Guard.StartAsync();
         if (!e.Args.Contains("--tray")) ShowMain();
     }
 
@@ -121,7 +123,7 @@ public partial class App : Application
     private void Main_Closing(object? sender, CancelEventArgs e)
     {
         if (_exiting) return;
-        if (Booster.NeedsBackground || (Dock.Current.Enabled && Dock.Supported))
+        if (Booster.NeedsBackground || Net.NetSettings.Current.GuardEnabled || (Dock.Current.Enabled && Dock.Supported))
         {
             // The timer and memory helpers only work while Laggy runs; the dock needs Laggy to come back after Explorer restarts.
             e.Cancel = true;
@@ -145,6 +147,8 @@ public partial class App : Application
     private void Cleanup()
     {
         Booster.Stop();
+        Net.NetServices.Guard.Stop();
+        Net.NetServices.Traffic.Dispose();
         _tray?.Dispose();
         _tray = null;
         Log.Write("Laggy closed");
@@ -235,6 +239,20 @@ public partial class App : Application
                         await Task.Delay(500);
                         Snapshot(w, Path.Combine(shots, $"{i:00}-{s}.png"));
                     }
+                    for (int tab = 1; tab < (NetworkPage.Instance?.TabCount ?? 0); tab++)
+                    {
+                        w.ScrollToTop();
+                        NetworkPage.Instance!.SelectTab(tab);
+                        await Task.Delay(1500);
+                        Snapshot(w, Path.Combine(shots, $"{i:00}-tab{tab}.png"));
+                        for (int s = 1; s <= 2; s++)
+                        {
+                            w.ScrollDown();
+                            await Task.Delay(500);
+                            Snapshot(w, Path.Combine(shots, $"{i:00}-tab{tab}-{s}.png"));
+                        }
+                    }
+                    NetworkPage.Instance?.SelectTab(0);
                 }
             }
             // The uninstall window, with no button pressed (read-only mode blocks every action anyway).

@@ -66,6 +66,16 @@ public sealed class NetSettings
     /// <summary>File name of the snapshot used as the baseline.</summary>
     public string? BaselineFile { get; set; }
 
+    /// <summary>Bandwidth Guard turns on by itself when a game starts.</summary>
+    public bool GuardEnabled { get; set; }
+    /// <summary>Other apps share this percentage of the measured upload during a match (50 to 95).</summary>
+    public int GuardLimitPercent { get; set; } = 75;
+    public bool GuardPauseOneDrive { get; set; } = true;
+    public bool GuardCapWindowsUpdate { get; set; } = true;
+    /// <summary>Exes the user added to the never-limit list, and defaults they took off it.</summary>
+    public List<string> NeverLimitAdded { get; set; } = [];
+    public List<string> NeverLimitRemoved { get; set; } = [];
+
     private static string FilePath => Path.Combine(NetPaths.Root, "settings.json");
     private static NetSettings? _current;
     public static NetSettings Current => _current ??= NetJson.Read<NetSettings>(FilePath) ?? new();

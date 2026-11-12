@@ -223,13 +223,17 @@ internal static class Hub
     {
         var ids = Backup.Ids.ToHashSet();
         var list = All.Where(v => ids.Contains(v.Tweak.Id)).ToList();
-        if (list.Count == 0)
+        bool guard = Net.NetServices.Guard.HasChanges || Net.NetSettings.Current.GuardEnabled;
+        if (list.Count == 0 && !guard)
         {
             Dialog.Info("Nothing to undo", "Laggy hasn't changed anything on this PC.");
             return;
         }
-        if (!Dialog.Ask("Undo everything?", $"Laggy will put {list.Count} settings back exactly as they were before it changed them.", "Undo everything", danger: true))
+        var what = list.Count > 0 ? $"Laggy will put {list.Count} settings back exactly as they were before it changed them." : "";
+        if (guard) what += (what.Length > 0 ? " " : "") + "Bandwidth Guard is turned off and every Laggy_ QoS policy is removed.";
+        if (!Dialog.Ask("Undo everything?", what, "Undo everything", danger: true))
             return;
         await ApplyMany(list, false);
+        if (guard) await Net.NetServices.Guard.RevertAllAsync();
     }
 }

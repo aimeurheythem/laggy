@@ -8,6 +8,8 @@ internal sealed class Tray : IDisposable
 {
     private readonly WinForms.NotifyIcon _icon;
     private bool _hinted;
+    /// <summary>The running tray icon, for notifications from background services.</summary>
+    public static Tray? Current { get; private set; }
 
     public Tray(Action open, Action exit)
     {
@@ -28,7 +30,21 @@ internal sealed class Tray : IDisposable
         {
             if (e.Button == WinForms.MouseButtons.Left) open();
         };
+        Current = this;
     }
+
+    /// <summary>A Windows notification from the tray icon. Safe to call from any thread.</summary>
+    public static void Notify(string title, string text) =>
+        Application.Current?.Dispatcher.BeginInvoke(() => Current?._icon.ShowBalloonTip(5000, title, text, WinForms.ToolTipIcon.Info));
+
+    /// <summary>The tray tooltip (Windows cuts it at 63 characters). Null puts back "Laggy".</summary>
+    public static void SetStatus(string? text) =>
+        Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            if (Current == null) return;
+            var t = string.IsNullOrEmpty(text) ? "Laggy" : "Laggy: " + text;
+            Current._icon.Text = t.Length > 63 ? t[..63] : t;
+        });
 
     private static System.Drawing.Icon LoadIcon()
     {
@@ -56,6 +72,7 @@ internal sealed class Tray : IDisposable
 
     public void Dispose()
     {
+        if (Current == this) Current = null;
         _icon.Visible = false;
         _icon.Dispose();
     }

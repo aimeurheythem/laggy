@@ -70,6 +70,7 @@ public partial class MainWindow : Window
 
     /// <summary>Self-test: shows the bottom of the current page for a screenshot.</summary>
     public void ScrollToEnd() => Scroller.ScrollToEnd();
+    public void ScrollToTop() => Scroller.ScrollToTop();
 
     /// <summary>Self-test: scrolls down by most of a screen, to photograph the middle of a long page.</summary>
     public void ScrollDown() => Scroller.ScrollToVerticalOffset(Scroller.VerticalOffset + Scroller.ViewportHeight * 0.8);

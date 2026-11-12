@@ -72,6 +72,22 @@ internal sealed class SnapshotStore
         return list;
     }
 
+    /// <summary>The newest full check with a load result, reading files newest first only until one is found.</summary>
+    public Snapshot? LatestFull()
+    {
+        try
+        {
+            foreach (var path in Directory.GetFiles(NetPaths.Snapshots, "*.json").OrderByDescending(p => p))
+                if (NetJson.Read<Snapshot>(path) is { IsFull: true } s)
+                {
+                    s.File = Path.GetFileName(path);
+                    return s;
+                }
+        }
+        catch (IOException) { }
+        return null;
+    }
+
     public Snapshot? Baseline()
     {
         var file = NetSettings.Current.BaselineFile;
