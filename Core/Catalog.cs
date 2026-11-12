@@ -293,6 +293,13 @@ internal static class Catalog
         },
         new()
         {
+            Id = "net.dns", Category = Category.Network, Level = Level.Situational, Impact = Impact.Low,
+            Title = "Use the DNS server Laggy measured fastest",
+            Description = "Sets the DNS server you picked on the Network Optimizer's DNS tab on your connected adapters (IPv4, and IPv6 where it works). DNS only speeds up looking up names when a game or website connects; it does not change your ping in a match.",
+            Changes = [new Net.DnsChange(() => Net.NetSettings.Current.DnsChoice)],
+        },
+        new()
+        {
             Id = "net.delivery", Category = Category.Network, Impact = Impact.Low,
             Title = "No uploading updates to other PCs",
             Description = "Windows stops using your upload bandwidth to send updates to strangers' PCs over the internet (Delivery Optimization).",

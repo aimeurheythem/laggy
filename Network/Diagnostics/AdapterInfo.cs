@@ -19,6 +19,10 @@ public sealed class AdapterReport
     /// <summary>The adapter has a public (global) IPv6 address.</summary>
     public bool HasIPv6 { get; set; }
     public List<string> DnsServers { get; set; } = [];
+    /// <summary>The adapter's real IPv4 DNS servers (not IPv4 addresses written into the IPv6 list).</summary>
+    public List<string> DnsV4 { get; set; } = [];
+    /// <summary>DNS entries that point at this PC (127.x), in either list: a VPN, filter or DNS app.</summary>
+    public List<string> LocalDns { get; set; } = [];
     public string? Vpn { get; set; }
     /// <summary>True when internet traffic goes through the VPN, not just when one is connected.</summary>
     public bool VpnIsRoute { get; set; }
@@ -89,6 +93,9 @@ public sealed class AdapterProbe : IAdapterProbe
         report.HasIPv6 = props.UnicastAddresses.Any(u => u.Address.AddressFamily == AddressFamily.InterNetworkV6
             && !u.Address.IsIPv6LinkLocal && !u.Address.IsIPv6SiteLocal && !u.Address.IsIPv6UniqueLocal && !u.Address.IsIPv6Teredo);
         report.DnsServers = props.DnsAddresses.Select(a => (a.IsIPv4MappedToIPv6 ? a.MapToIPv4() : a).ToString()).Distinct().ToList();
+        report.DnsV4 = props.DnsAddresses.Where(a => a.AddressFamily == AddressFamily.InterNetwork).Select(a => a.ToString()).Distinct().ToList();
+        report.LocalDns = props.DnsAddresses.Select(a => a.IsIPv4MappedToIPv6 ? a.MapToIPv4() : a).Where(IPAddress.IsLoopback)
+            .Select(a => a.ToString()).Distinct().ToList();
         return report;
     }
 

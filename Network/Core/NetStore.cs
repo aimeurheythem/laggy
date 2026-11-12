@@ -75,6 +75,9 @@ public sealed class NetSettings
     /// <summary>Regions tab: the game last picked, and whether to test other continents too.</summary>
     public string? RegionsGame { get; set; }
     public bool RegionsAllAreas { get; set; }
+    /// <summary>DNS tab: servers the user added, and the server picked (what net.dns sets).</summary>
+    public List<string> DnsCustom { get; set; } = [];
+    public DnsChoice? DnsChoice { get; set; }
     public bool GuardPauseOneDrive { get; set; } = true;
     public bool GuardCapWindowsUpdate { get; set; } = true;
     /// <summary>Exes the user added to the never-limit list, and defaults they took off it.</summary>

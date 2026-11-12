@@ -19,6 +19,7 @@ internal static class NetServices
     public static readonly IGeoIp Geo = new IpInfoGeoIp(Config.GeoIp);
     public static readonly IRegionCatalog Regions = new RegionCatalog(() => Config);
     public static RegionTester RegionTester() => new(Pinger);
+    public static DnsBenchmark DnsBenchmark() => new(new DnsClientQuery());
     public static readonly LiveMonitor Live = new(Games, Pinger, Traffic, Adapters, Geo, () => Config);
 
     public static GuardCheck GuardCheck() => new(Qos, Pinger, Adapters, Config);

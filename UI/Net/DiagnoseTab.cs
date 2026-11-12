@@ -118,9 +118,11 @@ internal sealed class DiagnoseTab : NetTab
         if (a.Proxy != null)
             yield return NetUi.Status(NetUi.GlyphInfo, Theme.Sub, $"Proxy set: {a.Proxy}",
                 "Browsers and some launchers send web traffic through this proxy. Game traffic usually doesn't, but downloads may be slower.");
-        if (a.DnsServers.FirstOrDefault(d => System.Net.IPAddress.TryParse(d, out var ip) && System.Net.IPAddress.IsLoopback(ip)) is { } localDns)
-            yield return NetUi.Status(NetUi.GlyphInfo, Theme.Sub, "DNS is handled by an app on this PC",
-                $"Your DNS server is {localDns}, an address on this PC, so a VPN, filter or DNS app answers lookups. The DNS tab tests it like any other server.");
+        if (a.LocalDns.Count > 0)
+            yield return NetUi.Status(NetUi.GlyphInfo, Theme.Sub, "DNS points at an app on this PC",
+                $"Your adapter lists {string.Join(", ", a.LocalDns)} as DNS, an address on this PC (a VPN, filter or DNS app, or one left behind by a VPN)." +
+                (a.DnsV4.Any(d => System.Net.IPAddress.TryParse(d, out var ip) && !System.Net.IPAddress.IsLoopback(ip)) ? $" It also has {string.Join(", ", a.DnsV4)}." : "") +
+                " The DNS tab checks whether it answers.");
         if (a.HasVirtualSwitch)
             yield return NetUi.Status(NetUi.GlyphInfo, Theme.Sub, "Hyper-V virtual switch present",
                 "WSL, Docker or a virtual machine can send traffic that Windows forwards for them. Bandwidth Guard can't see that traffic.");
