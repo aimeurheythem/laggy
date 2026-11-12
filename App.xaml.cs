@@ -103,7 +103,7 @@ public partial class App : Application
         Dock.Apply();
         _tray = new Tray(ShowMain, ExitApp);
         Net.NetServices.Guard.Notify += Tray.Notify;
-        _ = Net.NetServices.Guard.StartAsync();
+        _ = Task.Run(Net.NetServices.Guard.StartAsync); // leftover check runs PowerShell: keep it off the UI thread
         Net.NetServices.Live.Apply();
         Net.NetServices.Hourly.Apply();
         if (!e.Args.Contains("--tray")) ShowMain();

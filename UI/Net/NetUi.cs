@@ -80,6 +80,7 @@ internal static class NetUi
 
     public static string Ms(double ms) => Stats.Ms(ms);
     public static string Pct(double p) => p < 0.05 ? "0%" : $"{p:0.#}%";
+    public static string Plural(int n, string one, string? many = null) => $"{n} {(n == 1 ? one : many ?? one + "s")}";
     public static string Mbps(double v) => v <= 0 ? "-" : v >= 100 ? $"{v:0} Mbps" : $"{v:0.0} Mbps";
 
     /// <summary>Lost pings: no colour at 0, caution below 2%, critical from 2%.</summary>

@@ -43,13 +43,12 @@ public static class Hogs
     public static void CapDeliveryOptimization(GuardJournal journal)
     {
         if (TweakEngine.ReadOnly || journal.DoCapped) return;
-        using var key = Registry.LocalMachine.CreateSubKey(DoKey, true);
-        journal.DoBackground = key.GetValue(DoBackground) as int?;
-        journal.DoForeground = key.GetValue(DoForeground) as int?;
+        journal.DoBackground = Reg.Get(RegistryHive.LocalMachine, DoKey, DoBackground) as int?;
+        journal.DoForeground = Reg.Get(RegistryHive.LocalMachine, DoKey, DoForeground) as int?;
         journal.DoCapped = true;
         journal.Save();
-        key.SetValue(DoBackground, DoCapPercent, RegistryValueKind.DWord);
-        key.SetValue(DoForeground, DoCapPercent, RegistryValueKind.DWord);
+        Reg.Set(RegistryHive.LocalMachine, DoKey, DoBackground, DoCapPercent, RegistryValueKind.DWord);
+        Reg.Set(RegistryHive.LocalMachine, DoKey, DoForeground, DoCapPercent, RegistryValueKind.DWord);
         Log.Write($"Delivery Optimization capped at {DoCapPercent}% during the match (was {journal.DoBackground?.ToString() ?? "not set"} / {journal.DoForeground?.ToString() ?? "not set"})");
     }
 
@@ -58,9 +57,9 @@ public static class Hogs
         if (!journal.DoCapped || TweakEngine.ReadOnly) return;
         try
         {
-            using var key = Registry.LocalMachine.CreateSubKey(DoKey, true);
-            Put(key, DoBackground, journal.DoBackground);
-            Put(key, DoForeground, journal.DoForeground);
+            Put(DoBackground, journal.DoBackground);
+            Put(DoForeground, journal.DoForeground);
+            Reg.DeleteKeyIfEmpty(RegistryHive.LocalMachine, DoKey); // only empty when Laggy's values were all it held
             journal.DoCapped = false;
             journal.Save();
             Log.Write("Delivery Optimization limits put back");
@@ -71,10 +70,10 @@ public static class Hogs
         }
     }
 
-    private static void Put(RegistryKey key, string name, int? value)
+    private static void Put(string name, int? value)
     {
-        if (value is int v) key.SetValue(name, v, RegistryValueKind.DWord);
-        else key.DeleteValue(name, false);
+        if (value is int v) Reg.Set(RegistryHive.LocalMachine, DoKey, name, v, RegistryValueKind.DWord);
+        else Reg.Delete(RegistryHive.LocalMachine, DoKey, name);
     }
 
     /// <summary>OneDrive's own exe, per-user install first.</summary>

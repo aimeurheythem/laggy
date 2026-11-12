@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Diagnostics;
 using Laggy.Net;
 using Microsoft.Win32;
 
@@ -14,6 +15,7 @@ internal sealed class ReportsTab : NetTab
     private readonly StackPanel _best = new();
     private readonly StackPanel _matches = new();
     private readonly StackPanel _export = new();
+    private readonly StackPanel _settings = new();
     private bool _visible;
     private bool _running;
 
@@ -25,7 +27,8 @@ internal sealed class ReportsTab : NetTab
         Ui.Heading("Hourly tests", true), _hourly,
         Ui.Heading("Best hours to play"), _best,
         Ui.Heading("Matches against your baseline"), _matches,
-        Ui.Heading("Export"), _export);
+        Ui.Heading("Export"), _export,
+        Ui.Heading("Data and settings"), _settings);
 
     public override void Shown()
     {
@@ -55,9 +58,8 @@ internal sealed class ReportsTab : NetTab
         BuildBest(probes, sessions);
         BuildMatches(sessions, baseline);
         BuildExport(probes.Count, sessions.Count);
+        BuildSettings();
     }
-
-    private static string Plural(int n, string one, string? many = null) => $"{n} {(n == 1 ? one : many ?? one + "s")}";
 
     // ---------------------------------------------------------------- hourly
 
@@ -73,7 +75,7 @@ internal sealed class ReportsTab : NetTab
         var last = probes.LastOrDefault();
         string status = _running ? "Testing now (about 15 seconds)…"
             : last == null ? "No tests yet."
-            : $"Last test {last.At:ddd d MMM, HH:mm}: internet {NetUi.Ms(last.Internet.Median)} median, {NetUi.Pct(last.Internet.LossPercent)} lost. {Plural(probes.Count, "test")} saved.";
+            : $"Last test {last.At:ddd d MMM, HH:mm}: internet {NetUi.Ms(last.Internet.Median)} median, {NetUi.Pct(last.Internet.LossPercent)} lost. {NetUi.Plural(probes.Count, "test")} saved.";
         if (!_running && Hourly.LastSkip != null) status += " " + Hourly.LastSkip;
         var now = Ui.Btn("Test now", () => _ = RunNowAsync());
         now.IsEnabled = !_running;
@@ -169,7 +171,7 @@ internal sealed class ReportsTab : NetTab
         var csv = Ui.Btn("Export CSV", () => _ = ExportAsync(true));
         json.IsEnabled = csv.IsEnabled = probes + sessions > 0;
         _export.Children.Add(Ui.Group(Ui.Row("Save everything measured",
-            $"{Plural(probes, "hourly test")} and {Plural(sessions, "match", "matches")}. JSON keeps every detail (and your diagnostics snapshots); CSV opens in Excel.", Ui.Line(json, csv), "")));
+            $"{NetUi.Plural(probes, "hourly test")} and {NetUi.Plural(sessions, "match", "matches")}. JSON keeps every detail (and your diagnostics snapshots); CSV opens in Excel.", Ui.Line(json, csv), "")));
     }
 
     private async Task ExportAsync(bool csv)
@@ -196,6 +198,37 @@ internal sealed class ReportsTab : NetTab
         {
             Dialog.Info("Couldn't save", ex.Message);
         }
+    }
+    // ---------------------------------------------------------------- data and settings
+
+    private void BuildSettings()
+    {
+        static string OnOff(bool on) => on ? "on" : "off";
+        var config = NetServices.Config;
+        var unverifiedText = NetUi.Plural(config.Games.Count(g => !g.Verified), "game");
+        var folder = Ui.Btn("Open folder", () => Process.Start(new ProcessStartInfo("explorer.exe", "\"" + NetPaths.Root + "\"") { UseShellExecute = true }));
+        var edit = Ui.Btn("Show file", () => Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{NetConfigStore.FilePath}\"") { UseShellExecute = true }));
+        var delete = Ui.Btn("Delete measurements", () => _ = DeleteAsync(), "BtnDanger");
+        string configText = NetConfigStore.LoadError is { } err
+            ? $"Your edited file couldn't be read, so Laggy uses its built-in copy. {err}"
+            : $"Games, game servers, DNS servers, profiles and the never-limit list. Edit it with any text editor and restart Laggy. Entries marked \"unverified\" ({unverifiedText}) come from public sources Laggy couldn't check; correct them if you know better.";
+        _settings.Children.Clear();
+        _settings.Children.Add(Ui.Group(
+            Ui.Row("Running in the background",
+                $"Watch my matches: {OnOff(S.LiveEnabled)}. Bandwidth Guard: {OnOff(S.GuardEnabled)}. Hourly tests: {OnOff(S.HourlyEnabled)}. While a game runs these only ping and count bytes per app (about 1% CPU or less); speed and bufferbloat tests never run during a game.",
+                null, ""),
+            Ui.Row("Data folder", NetPaths.Root + ". Snapshots, matches, hourly tests and settings are plain JSON files.", folder, ""),
+            Ui.Row("Network config", configText, edit, NetConfigStore.LoadError == null ? "" : NetUi.GlyphWarn),
+            Ui.Row("Delete measurements", "Deletes snapshots (including the baseline), saved matches, hourly tests, region history and tweak measurements. Your tweaks, the Guard and settings stay as they are.", delete, "")));
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (!Dialog.Ask("Delete measurements?", "Snapshots (including your baseline), saved matches, hourly tests, region history and tweak measurements are deleted. This can't be undone. Tweaks, the Guard and settings are not touched.", "Delete", danger: true))
+            return;
+        int n = await Task.Run(NetPaths.DeleteMeasurements);
+        Dialog.Info("Deleted", $"{NetUi.Plural(n, "file")} deleted.");
+        await RefreshAsync();
     }
 }
 

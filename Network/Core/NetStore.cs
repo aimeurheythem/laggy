@@ -16,6 +16,25 @@ internal static class NetPaths
         try { Directory.CreateDirectory(path); } catch { }
         return path;
     }
+
+    /// <summary>
+    /// Deletes measurements only: snapshots (and the baseline), saved matches, hourly tests, region history and tweak
+    /// trials. Settings, the config, the Guard check and the Guard journal stay, so nothing Laggy changed is forgotten.
+    /// Returns how many files were deleted.
+    /// </summary>
+    public static int DeleteMeasurements()
+    {
+        var files = new[] { Snapshots, Sessions, Probes }.SelectMany(d => Directory.EnumerateFiles(d, "*.json"))
+            .Append(RegionHistory.FilePath)
+            .Append(TweakTrials.FilePath)
+            .Where(File.Exists).ToList();
+        int n = 0;
+        foreach (var f in files)
+            try { File.Delete(f); n++; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Write("Couldn't delete " + f + ": " + ex.Message); }
+        Log.Write($"Network measurements deleted ({n} files)");
+        return n;
+    }
 }
 
 /// <summary>JSON with readable names, comments allowed, and NaN for "no reply" kept as-is.</summary>

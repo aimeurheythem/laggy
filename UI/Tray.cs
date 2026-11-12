@@ -38,13 +38,19 @@ internal sealed class Tray : IDisposable
         Application.Current?.Dispatcher.BeginInvoke(() => Current?._icon.ShowBalloonTip(5000, title, text, WinForms.ToolTipIcon.Info));
 
     /// <summary>The tray tooltip (Windows cuts it at 63 characters). Null puts back "Laggy".</summary>
-    public static void SetStatus(string? text) =>
+    private static string? _status;
+
+    /// <summary>Tooltip text. Only an actual change reaches Explorer (Live calls this every second during a match).</summary>
+    public static void SetStatus(string? text)
+    {
+        if (Interlocked.Exchange(ref _status, text) == text) return;
         Application.Current?.Dispatcher.BeginInvoke(() =>
         {
             if (Current == null) return;
             var t = string.IsNullOrEmpty(text) ? "Laggy" : "Laggy: " + text;
             Current._icon.Text = t.Length > 63 ? t[..63] : t;
         });
+    }
 
     private static System.Drawing.Icon LoadIcon()
     {

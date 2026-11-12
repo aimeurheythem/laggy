@@ -211,7 +211,7 @@ internal sealed class RegionsTab : NetTab
         }
         _history.Children.Add(Ui.Group(lines.Select(l => (UIElement)Ui.Row(
             $"{char.ToUpper(l.TimeOfDay[0])}{l.TimeOfDay[1..]}: {l.BestName}",
-            $"Best in {l.Wins} of {l.Tests} test{(l.Tests == 1 ? "" : "s")}, usually {NetUi.Ms(l.Median)}.", null, ""))));
+            $"Best in {l.Wins} of {NetUi.Plural(l.Tests, "test")}, usually {NetUi.Ms(l.Median)}.", null, ""))));
         if (lines.Select(l => l.BestName).Distinct().Count() > 1)
             _history.Children.Add(Ui.Note("The best region changes with the time of day. Pick it again in the game when you play at a different time."));
     }

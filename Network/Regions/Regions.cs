@@ -238,7 +238,7 @@ public sealed record TimeOfDayBest(string TimeOfDay, int Tests, string BestName,
 internal static class RegionHistory
 {
     private static readonly object Gate = new();
-    private static string FilePath => Path.Combine(NetPaths.Root, "regions-history.json");
+    internal static string FilePath => Path.Combine(NetPaths.Root, "regions-history.json");
 
     public static Dictionary<string, List<RegionRun>> All()
     {

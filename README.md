@@ -16,6 +16,16 @@ A standalone Windows 10/11 gaming and latency tuner (C#, WPF, .NET 10). It is se
 - **Processes**: running programs grouped by app with live memory and processor use and End task; Windows' own processes are protected.
 - **Protection** (dashboard): antivirus, firewall, last installed update and last restore point, each with a fix action.
 - **Customization**: a Mac dock theme for Windows 11's own taskbar. Start, the app buttons, the tray icons and the clock move together into one floating dock in the middle of the screen, and icons grow under the pointer while their neighbours make room, like macOS. It is still Explorer's taskbar (pinning, previews, jump lists and the calendar keep working) and it goes back to normal the moment the switch is turned off. Laggy loads a small plugin (`DockTap`) into Explorer through Windows' XAML diagnostics API and puts it back after Explorer restarts.
+- **Network Optimizer**: finds where lag spikes come from and fixes the part that is on the PC. Every number on it is measured, never estimated. Seven tabs:
+  - **Diagnose**: adapter details, ping and loss to the router, the internet and each game's servers (ICMP, with a TCP fallback when ping is blocked), a route test that says whether a problem is at home, at the ISP or further away, a bufferbloat grade with a Cloudflare speed test, and saved snapshots compared with a baseline. Also available as `Laggy.exe --nettest`.
+  - **Bandwidth Guard**: during a match, other apps share a set part of your measured upload through Windows QoS policies (`Laggy_Guard_*`), so a cloud sync or update can't flood the line. Games, voice chat and an editable never-limit list are left alone. A one-time Guard check measures whether QoS limits actually work on the PC.
+  - **Live**: watches your matches (ping graph, spikes with the most likely cause: your PC or home network, another app, the ISP or the game server) and saves a summary of each one.
+  - **Regions**: ranks game server regions by median, jitter and loss (Steam relay list for Valve games, config entries for the others), with history by time of day.
+  - **DNS**: benchmarks your DNS against public resolvers (cached and uncached lookups) and switches with one click. It says plainly that DNS does not change in-game ping.
+  - **Optimize**: per-game profiles plus the network tweaks, each with an impact label (High / Medium / Low / Placebo-risk) and a before/after ping measurement that recommends undoing a tweak that made things worse.
+  - **Reports**: optional hourly ping tests while Laggy runs (never during a game), best hours to play, matches compared with the baseline, JSON/CSV export, and the data folder and config.
+
+  It never touches games: no injection, no drivers, no reading or opening game processes, no packet changes. It only uses Windows settings, the registry, netsh, QoS policies, ETW byte counters per app, and ping, DNS and route tests. Everything it changes goes through the same backup and undo as the tweaks, and anything it creates is named `Laggy_*`. Games, servers, DNS providers and profiles live in `%ProgramData%\Laggy\Network\network-config.json`; entries Laggy could not verify are marked `"verified": false`. Design decisions are in `DECISIONS.md`.
 - **Look**: Windows 11 style, using your Windows accent colour, with Bahnschrift for headings and numbers. The dashboard shows a live measurement of how late Windows wakes up from a 1 ms sleep.
 - **Undo**: before each change, the previous value is saved to `%ProgramData%\Laggy\backup.json`. Any tweak, a whole page, or everything can be put back exactly. A Windows restore point is created before the first change of each session. Every change is logged in `log.txt`.
 
@@ -36,4 +46,10 @@ Read-only self-test (runs unelevated, changes nothing, opens every page):
 ```
 dotnet build -c Debug -p:SelfTest=true -o selftest
 selftest\Laggy.exe --selftest result.txt
+```
+
+Unit tests for the network module (data goes to a temporary folder):
+
+```
+dotnet test Laggy.Tests/Laggy.Tests.csproj
 ```

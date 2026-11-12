@@ -164,3 +164,32 @@ What was chosen and why, one or two lines each. Newest decisions are added at th
 - **Matches against the baseline:** the last 15 saved matches with the Live tab's summary, plus a comparison of the match's router line with the baseline's router line (meaningful change rule from Phase 1, or 1 point more loss). Router slower than the baseline means something on the home network was busy. Without a baseline, the tab explains how to set one on Diagnose.
 - **Export:** JSON (tests, matches and diagnostics snapshots, every field) and CSV (one row per test line and per match target: kind, time, hour, game, target, median, p95, jitter, loss, spikes) through a Save dialog. Invariant culture, so the CSV numbers use dots.
 - **Live result on this PC (2026-11-12 16:19):** one test, internet 29 ms median, 0% lost.
+
+## Phase 9: Polish
+
+- **Settings live on the Reports tab** ("Data and settings"): which background features are on (Watch my matches, Bandwidth Guard, Hourly tests) and what they cost during a game, the data folder, the network config (with how many games are unverified, or the reason an edited file couldn't be read), and "Delete measurements". The switches themselves stay on their own tabs, next to what they explain. No separate settings page: everything is in one place.
+- **Delete measurements** removes snapshots (including the baseline), matches, hourly tests, region history and tweak trials. It never touches settings, the config, the Guard check or the Guard journal, so nothing Laggy changed in Windows is forgotten. It asks first and says it can't be undone.
+- **Hard-rule review:**
+  - No game process is opened: there is no OpenProcess, ReadProcessMemory, MainModule, .Handle, GetProcessById, WinDivert or hooks anywhere in the module. Games are found by name from one process snapshot.
+  - Everything Laggy creates is named Laggy_: Laggy_Guard_*, Laggy_GuardCheck_*, Laggy_DSCP_*, and the ETW session Laggy_NetMonitor. The one exception is the Windows-defined "Do not use NLA" value; it is backed up like any tweak.
+  - Undo everything now also runs the Guard cleanup when only a Guard check was ever run, because a cut-off check can leave Laggy_GuardCheck_ policies.
+- **Fixes from the simplify pass:**
+  - QoS commands now use Windows PowerShell from System32 through the shared `Shell.PowerShell`. Before, plain `powershell.exe` came from PATH, so an elevated Laggy could have run a planted copy. Progress output also no longer leaks into error messages.
+  - The Delivery Optimization cap uses the shared `Reg` helpers and removes the policy key again when Laggy created it.
+  - One process snapshot (1.5 s cache) now serves the Guard, Live and game detection, instead of up to two full snapshots a second during a match.
+  - The tray tooltip only reaches Explorer when its text changes.
+  - The hourly timer reads the probe file once, not every 5 minutes.
+  - The Guard's leftover check at launch runs off the UI thread.
+- **Left as is (noted by the review, not worth the risk now):**
+  - The run/cancel button code is shared by four tabs but written out in each.
+  - Undo everything knows about the Guard directly.
+  - The ETW callback allocates per packet.
+  - Guard policies are created through PowerShell rather than CIM.
+  - The Live tab rebuilds its "Now" section every second while visible.
+  - None of these breaks a hard rule. The ETW and Live costs only grow during long matches with the Live tab open.
+- **Tests:** 126 unit tests cover:
+  - stats, config parsing and versioning
+  - backup and restore of DSCP and Guard policies (create, remove, leftovers after a crash, failed removal kept in the journal)
+  - DNS netsh commands, spike rules, region scoring
+  - tweak verdicts, profiles, best hours, CSV/JSON export
+  - hourly-test skips, and what Delete measurements keeps

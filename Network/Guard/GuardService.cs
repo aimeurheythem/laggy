@@ -74,14 +74,21 @@ public sealed class GuardService(IGameDetector games, IQosStore qos, ITrafficMon
     public void Apply()
     {
         if (TweakEngine.ReadOnly) return;
-        if (S.GuardEnabled) _timer ??= new Timer(_ => _ = TickAsync(), null, 1000, 3000);
-        else
+        // StartAsync calls this from a pool thread while the UI switch may call it too: one timer at most.
+        lock (_timerLock)
         {
+            if (S.GuardEnabled)
+            {
+                _timer ??= new Timer(_ => _ = TickAsync(), null, 1000, 3000);
+                return;
+            }
             _timer?.Dispose();
             _timer = null;
-            _ = DeactivateAsync("Bandwidth Guard was turned off");
         }
+        _ = DeactivateAsync("Bandwidth Guard was turned off");
     }
+
+    private readonly object _timerLock = new();
 
     internal async Task TickAsync()
     {

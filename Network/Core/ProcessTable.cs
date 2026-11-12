@@ -8,18 +8,30 @@ namespace Laggy.Net;
 /// </summary>
 internal static class ProcessTable
 {
-    public static Dictionary<int, string> Names()
+    private static readonly object Gate = new();
+    private static IReadOnlyDictionary<int, string> _last = new Dictionary<int, string>();
+    private static long _lastAt = long.MinValue;
+    /// <summary>The Guard, Live and the game check all ask every 2 to 3 seconds; one snapshot serves them all.</summary>
+    private const int MaxAgeMs = 1500;
+
+    public static IReadOnlyDictionary<int, string> Names()
     {
-        var processes = Process.GetProcesses();
-        try
+        lock (Gate)
         {
-            var map = new Dictionary<int, string>(processes.Length);
-            foreach (var p in processes) map[p.Id] = p.ProcessName;
-            return map;
-        }
-        finally
-        {
-            foreach (var p in processes) p.Dispose();
+            if (Environment.TickCount64 - _lastAt < MaxAgeMs) return _last;
+            var processes = Process.GetProcesses();
+            try
+            {
+                var map = new Dictionary<int, string>(processes.Length);
+                foreach (var p in processes) map[p.Id] = p.ProcessName;
+                _last = map;
+                _lastAt = Environment.TickCount64;
+                return map;
+            }
+            finally
+            {
+                foreach (var p in processes) p.Dispose();
+            }
         }
     }
 

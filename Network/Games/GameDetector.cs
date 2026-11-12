@@ -19,17 +19,9 @@ public sealed class GameDetector(Func<NetConfig> config) : IGameDetector
 {
     public RunningGame? Find()
     {
-        var processes = Process.GetProcesses();
-        try
-        {
-            var byName = processes.GroupBy(p => p.ProcessName, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => g.Select(p => p.Id).ToArray(), StringComparer.OrdinalIgnoreCase);
-            return Match(byName, config().Games, AppSettings.Current.Games);
-        }
-        finally
-        {
-            foreach (var p in processes) p.Dispose();
-        }
+        var byName = ProcessTable.Names().GroupBy(p => p.Value, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Select(p => p.Key).ToArray(), StringComparer.OrdinalIgnoreCase);
+        return Match(byName, config().Games, AppSettings.Current.Games);
     }
 
     /// <summary>Known games from the config first, then the exes the user picked in My Games.</summary>

@@ -58,7 +58,7 @@ public sealed partial class PowerShellQosStore : IQosStore
         foreach (var p in policies)
             Log.Write($"QoS policy {(code == 0 ? "created" : "failed")}: {p.Name} ({p.App ?? "all apps"}, " +
                       (p.Dscp is { } d ? $"DSCP {d}" : p.ThrottleBps == 0 || p.ThrottleBps >= Unlimited ? "no limit" : $"{p.ThrottleBps / 1e6:0.#} Mbps") + $", {p.Store})");
-        return code == 0 ? null : "Windows refused the QoS policy: " + FirstLine(output);
+        return code == 0 ? null : "Windows refused the QoS policy: " + Shell.FirstLine(output);
     }
 
     public async Task<bool> RemoveAsync(IEnumerable<(string Name, string Store)> policies)
@@ -70,7 +70,7 @@ public sealed partial class PowerShellQosStore : IQosStore
         foreach (var (name, store) in list)
             script.Append($"Remove-NetQosPolicy -Name '{Safe(name)}' -PolicyStore {(store == Saved ? Saved : Temporary)} -Confirm:$false -ErrorAction SilentlyContinue\n");
         var (code, output) = await RunAsync(script.ToString());
-        foreach (var (name, store) in list) Log.Write(code == 0 ? $"QoS policy removed: {name} ({store})" : $"QoS policy removal failed: {name} ({store}): {FirstLine(output)}");
+        foreach (var (name, store) in list) Log.Write(code == 0 ? $"QoS policy removed: {name} ({store})" : $"QoS policy removal failed: {name} ({store}): {Shell.FirstLine(output)}");
         return code == 0;
     }
 
@@ -90,38 +90,6 @@ public sealed partial class PowerShellQosStore : IQosStore
         return result;
     }
 
-    private static string FirstLine(string s) => s.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "no details";
-
-    private static async Task<(int Code, string Output)> RunAsync(string script)
-    {
-        var psi = new ProcessStartInfo("powershell.exe")
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand",
-                     Convert.ToBase64String(Encoding.Unicode.GetBytes(script)) })
-            psi.ArgumentList.Add(a);
-        try
-        {
-            using var p = Process.Start(psi)!;
-            var stdout = p.StandardOutput.ReadToEndAsync();
-            var stderr = p.StandardError.ReadToEndAsync();
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            try { await p.WaitForExitAsync(cts.Token); }
-            catch (OperationCanceledException)
-            {
-                try { p.Kill(true); } catch { }
-                return (-1, "PowerShell didn't answer within 30 seconds.");
-            }
-            var err = await stderr;
-            return (p.ExitCode, p.ExitCode == 0 ? await stdout : err + await stdout);
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            return (-1, ex.Message);
-        }
-    }
+    /// <summary>Windows PowerShell from System32 (never a same-named exe on PATH), 30-second limit.</summary>
+    private static Task<(int Code, string Output)> RunAsync(string script) => Task.Run(() => Shell.PowerShell(script, 30_000));
 }

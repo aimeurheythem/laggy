@@ -223,7 +223,8 @@ internal static class Hub
     {
         var ids = Backup.Ids.ToHashSet();
         var list = All.Where(v => ids.Contains(v.Tweak.Id)).ToList();
-        bool guard = Net.NetServices.Guard.HasChanges || Net.NetSettings.Current.GuardEnabled;
+        // A Guard check that was cut off can leave Laggy_GuardCheck_ policies even if the Guard was never on.
+        bool guard = Net.NetServices.Guard.HasChanges || Net.NetSettings.Current.GuardEnabled || File.Exists(Net.GuardCheckResult.FilePath);
         if (list.Count == 0 && !guard)
         {
             Dialog.Info("Nothing to undo", "Laggy hasn't changed anything on this PC.");

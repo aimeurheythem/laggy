@@ -101,4 +101,25 @@ public class ReportTests
         Assert.Null(await hourly.RunAsync(manual: true));
         Assert.Contains("No connection", hourly.LastSkip);
     }
+
+    [Fact]
+    public void DeleteMeasurementsKeepsSettingsConfigAndGuardJournal()
+    {
+        var keep = new[] { Path.Combine(NetPaths.Root, "settings.json"), GuardJournal.FilePath, GuardCheckResult.FilePath };
+        var gone = new[] { Path.Combine(NetPaths.Probes, "probes.json"), Path.Combine(NetPaths.Sessions, "x.json"), Path.Combine(NetPaths.Snapshots, "y.json"), TweakTrials.FilePath, RegionHistory.FilePath };
+        var existed = keep.Where(File.Exists).ToDictionary(f => f, File.ReadAllText);
+        try
+        {
+            foreach (var f in keep.Concat(gone)) File.WriteAllText(f, "{}");
+            NetPaths.DeleteMeasurements();
+            Assert.All(keep, f => Assert.True(File.Exists(f), f));
+            Assert.All(gone, f => Assert.False(File.Exists(f), f));
+        }
+        finally
+        {
+            foreach (var f in keep)
+                if (existed.TryGetValue(f, out var text)) File.WriteAllText(f, text);
+                else File.Delete(f);
+        }
+    }
 }

@@ -142,7 +142,7 @@ public static class TrialRules
 internal static class TweakTrials
 {
     private static readonly object Gate = new();
-    private static string FilePath => Path.Combine(NetPaths.Root, "tweak-trials.json");
+    internal static string FilePath => Path.Combine(NetPaths.Root, "tweak-trials.json");
 
     public static Dictionary<string, TweakTrial> Latest()
     {

@@ -123,8 +123,8 @@ public sealed class HourlyProbes(IGameDetector games, IPinger pinger, IAdapterPr
     internal async Task TickAsync()
     {
         if (!S.HourlyEnabled) return;
-        var last = LastRun ?? ProbeStore.All().LastOrDefault()?.At;
-        if (last is { } l && DateTime.Now - l < TimeSpan.FromMinutes(55)) return;
+        LastRun ??= ProbeStore.All().LastOrDefault()?.At ?? DateTime.MinValue;
+        if (DateTime.Now - LastRun < TimeSpan.FromMinutes(55)) return;
         await RunAsync(manual: false).ConfigureAwait(false);
     }
 
