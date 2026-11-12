@@ -25,11 +25,22 @@
     <!-- The taskbar plugin is its own project (it runs inside Explorer), built and copied to Dock\ below. -->
     <Compile Remove="DockTap\**" />
     <None Remove="DockTap\**" />
+    <!-- Unit tests are their own project. -->
+    <Compile Remove="Laggy.Tests\**" />
+    <None Remove="Laggy.Tests\**" />
+    <EmbeddedResource Remove="Laggy.Tests\**" />
     <!-- dock.json, shared with the plugin. -->
     <Compile Include="DockTap\DockSettings.cs" Link="Core\DockSettings.cs" />
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
     <Resource Include="Assets\Laggy.ico" />
+    <!-- Default network optimizer config, copied to %ProgramData%\Laggy\Network on first run. -->
+    <EmbeddedResource Include="Network\Config\network-config.json" LogicalName="Laggy.network-config.json" />
+    <InternalsVisibleTo Include="Laggy.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="DnsClient" Version="1.8.0" />
   </ItemGroup>
 
   <PropertyGroup>

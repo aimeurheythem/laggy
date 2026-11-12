@@ -1,0 +1,132 @@
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+
+namespace Laggy.Net;
+
+/// <summary>The adapter Windows uses for the internet, and anything on the path that adds lag (Wi-Fi, VPN, proxy).</summary>
+public sealed class AdapterReport
+{
+    public bool Connected { get; set; }
+    public string Name { get; set; } = "";
+    public string Description { get; set; } = "";
+    /// <summary>Ethernet, Wi-Fi or Other.</summary>
+    public string Kind { get; set; } = "Other";
+    public long LinkBps { get; set; }
+    public string? GatewayV4 { get; set; }
+    public string? GatewayV6 { get; set; }
+    /// <summary>The adapter has a public (global) IPv6 address.</summary>
+    public bool HasIPv6 { get; set; }
+    public List<string> DnsServers { get; set; } = [];
+    public string? Vpn { get; set; }
+    /// <summary>True when internet traffic goes through the VPN, not just when one is connected.</summary>
+    public bool VpnIsRoute { get; set; }
+    public string? Proxy { get; set; }
+    /// <summary>Hyper-V virtual switch present (WSL, Docker, virtual machines).</summary>
+    public bool HasVirtualSwitch { get; set; }
+    public int InterfaceIndex { get; set; }
+    public string? Id { get; set; }
+
+    public bool IsWifi => Kind == "Wi-Fi";
+    public string LinkText => LinkBps <= 0 ? "unknown speed" : LinkBps >= 1_000_000_000 ? $"{LinkBps / 1e9:0.#} Gbps" : $"{LinkBps / 1e6:0} Mbps";
+}
+
+public interface IAdapterProbe
+{
+    AdapterReport Read();
+}
+
+public sealed class AdapterProbe : IAdapterProbe
+{
+    [DllImport("iphlpapi.dll")] private static extern int GetBestInterface(uint destAddr, out uint bestIfIndex);
+
+    private static readonly string[] VpnWords =
+        ["vpn", "wireguard", "wintun", "openvpn", "tap-windows", "tap-nordvpn", "nordlynx", "proton", "expressvpn", "surfshark",
+         "anyconnect", "pangp", "fortinet", "forticlient", "globalprotect", "cloudflare warp", "tailscale", "zerotier", "hamachi", "radmin"];
+
+    public AdapterReport Read()
+    {
+        var report = new AdapterReport();
+        NetworkInterface[] all;
+        try { all = NetworkInterface.GetAllNetworkInterfaces(); }
+        catch (NetworkInformationException) { return report; }
+
+        report.HasVirtualSwitch = all.Any(n => n.Description.Contains("Hyper-V Virtual Ethernet", StringComparison.OrdinalIgnoreCase));
+        var up = all.Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback).ToList();
+
+        // The interface Windows would use to reach the internet (lowest route metric).
+        NetworkInterface? best = null;
+        if (GetBestInterface(BitConverter.ToUInt32(IPAddress.Parse("8.8.8.8").GetAddressBytes(), 0), out var index) == 0)
+            best = up.FirstOrDefault(n => IndexOf(n) == (int)index);
+        best ??= up.FirstOrDefault(n => Gateway(n, AddressFamily.InterNetwork) != null);
+
+        var vpn = up.FirstOrDefault(IsVpn);
+        if (vpn != null)
+        {
+            report.Vpn = vpn.Description.Length > 0 ? vpn.Description : vpn.Name;
+            report.VpnIsRoute = best != null && best.Id == vpn.Id;
+        }
+        report.Proxy = ReadProxy();
+        if (best == null) return report;
+
+        var props = best.GetIPProperties();
+        report.Connected = true;
+        report.Id = best.Id;
+        report.InterfaceIndex = IndexOf(best);
+        report.Name = best.Name;
+        report.Description = best.Description;
+        report.Kind = best.NetworkInterfaceType switch
+        {
+            NetworkInterfaceType.Wireless80211 => "Wi-Fi",
+            NetworkInterfaceType.Ethernet or NetworkInterfaceType.GigabitEthernet or NetworkInterfaceType.FastEthernetT
+                or NetworkInterfaceType.FastEthernetFx or NetworkInterfaceType.Ethernet3Megabit => "Ethernet",
+            _ => "Other",
+        };
+        report.LinkBps = best.Speed;
+        report.GatewayV4 = Gateway(best, AddressFamily.InterNetwork)?.ToString();
+        report.GatewayV6 = Gateway(best, AddressFamily.InterNetworkV6)?.ToString();
+        report.HasIPv6 = props.UnicastAddresses.Any(u => u.Address.AddressFamily == AddressFamily.InterNetworkV6
+            && !u.Address.IsIPv6LinkLocal && !u.Address.IsIPv6SiteLocal && !u.Address.IsIPv6UniqueLocal && !u.Address.IsIPv6Teredo);
+        report.DnsServers = props.DnsAddresses.Select(a => (a.IsIPv4MappedToIPv6 ? a.MapToIPv4() : a).ToString()).Distinct().ToList();
+        return report;
+    }
+
+    private static int IndexOf(NetworkInterface n)
+    {
+        try { return n.GetIPProperties().GetIPv4Properties()?.Index ?? -1; }
+        catch (NetworkInformationException) { return -1; }
+    }
+
+    private static IPAddress? Gateway(NetworkInterface n, AddressFamily family)
+    {
+        try
+        {
+            return n.GetIPProperties().GatewayAddresses.Select(g => g.Address)
+                .FirstOrDefault(a => a.AddressFamily == family && !a.Equals(IPAddress.Any) && !a.Equals(IPAddress.IPv6Any));
+        }
+        catch (NetworkInformationException) { return null; }
+    }
+
+    private static bool IsVpn(NetworkInterface n)
+    {
+        if (n.NetworkInterfaceType is NetworkInterfaceType.Ppp) return true;
+        var text = (n.Name + " " + n.Description).ToLowerInvariant();
+        return VpnWords.Any(text.Contains);
+    }
+
+    /// <summary>The proxy set in Windows' internet settings, or null.</summary>
+    private static string? ReadProxy()
+    {
+        const string key = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
+        try
+        {
+            if (Reg.Get(Reg.User, key, "ProxyEnable") is int on && on == 1)
+                return Reg.Get(Reg.User, key, "ProxyServer") as string ?? "a proxy server";
+            if (Reg.Get(Reg.User, key, "AutoConfigURL") is string pac && pac.Length > 0)
+                return "automatic proxy script (" + pac + ")";
+        }
+        catch { }
+        return null;
+    }
+}

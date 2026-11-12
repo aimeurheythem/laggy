@@ -46,6 +46,7 @@ public static class Theme
     public static readonly SolidColorBrush Good = B("#6CCB5F");
     public static readonly SolidColorBrush Caution = B("#FCE100");
     public static readonly SolidColorBrush Critical = B("#FF99A4");
+    public static readonly SolidColorBrush GoodSoft = B("#2E6CCB5F");
     public static readonly SolidColorBrush CautionSoft = B("#2EFCE100");
     public static readonly SolidColorBrush CriticalSoft = B("#2EFF99A4");
 

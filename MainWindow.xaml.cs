@@ -25,6 +25,7 @@ public partial class MainWindow : Window
         Add("", "Dashboard", () => new DashboardPage(this));
         Add("", "Game Booster", () => new BoosterPage());
         Add("", "My Games", () => new GamesPage());
+        Add("", "Network Optimizer", () => new NetworkPage());
         Separator();
         foreach (var c in Enum.GetValues<Category>())
             Add(TweakPage.Glyph(c), TweakPage.Name(c), () => new TweakPage(c));

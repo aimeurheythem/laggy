@@ -11,7 +11,7 @@ dotnet build -c Release                         # app + the DockTap plugin (copi
 dotnet publish Laggy.csproj -c Release -o <dir> # runnable folder (Laggy.exe + Dock\)
 dotnet test Laggy.Tests                         # unit tests
 dotnet test Laggy.Tests --filter "FullyQualifiedName~StatsTests"   # one test class
-dotnet test Laggy.Tests --filter "Name=Percentile_interpolates"    # one test
+dotnet test Laggy.Tests --filter "FullyQualifiedName~Percentile_interpolates"   # one test
 ```
 
 Read-only self-test: opens every page, reads every tweak's state, saves page screenshots, changes nothing. It runs without elevation and uses a temporary data folder.

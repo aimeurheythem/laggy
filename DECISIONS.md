@@ -31,8 +31,17 @@ What was chosen and why, one or two lines each. Newest decisions are added at th
 - **Verdict** says where trouble starts: your PC or local network (router hop bad), the router or line to the ISP (first public hop), the ISP (inside the ISP's AS number), or beyond (outside it).
 - **Speed and bufferbloat** use Cloudflare's public test (`speed.cloudflare.com/__down` and `/__up`, verified live): 4 parallel streams, about 8 s each way, pinging 1.1.1.1 five times per second throughout.
 - **Bufferbloat grade** uses the rise of the 95th-percentile ping under load over the idle median: A+ under 5 ms, A under 30, B under 60, C under 200, D under 400, F above. This is stricter than sites that grade the average, because spikes are what you feel in a match. The upload result is shown first when it's the worse one.
+- **Two ping targets under load:** 1.1.1.1 (nearby) and 8.8.8.8 (international), graded on whichever rose more. The first live run showed 1.1.1.1 only 7 ms away (a local Cloudflare node), which can miss bloat on international links that game traffic to Europe crosses.
+- **Lost pings under load cap the grade** (1-3% at best B, 3-10% C, 10%+ D). The first live run showed 5-12% loss under load with only a small delay rise: a line that drops instead of queueing still hurts games. Routers may also drop ping before game traffic under load, so the page calls it a warning sign, not proof.
+- **Cloudflare refuses 100 MB downloads (HTTP 403)**, so each download request asks for 25 MB and streams repeat until the time is up.
 - **Snapshots** are JSON files in `Network\snapshots`, tagged with date, hour and time of day (morning, afternoon, evening, night). The first full check becomes the Baseline; you can pick another.
 - **Heavy tests never run while a game is running** (checked before and during the test).
+- **What the first live runs showed (2026-11-12, this PC):** under load the delay barely rises (1-3 ms) but 7-17% of pings are lost. The line drops packets instead of queueing them. That matches the owner's Waveform result (upload p95 286 ms): Waveform measures over TCP, where a dropped packet comes back as a retransmit delay. For UDP games a drop is a lost update, so Bandwidth Guard (staying under the limit where drops start) is the right fix to test in Phase 2.
+- **Private addresses past the first public router** (for example 10.104.2.9 after 41.103.0.1) belong to the network the route was last seen in, so they count as the ISP when the ISP's AS number came before them. They are labelled "Private address past your router", not "your network".
+- **AS names** drop Cymru's network handle ("GOOGLE - Google LLC, US" becomes "Google LLC, US").
+- **DNS on 127.x** (a VPN, filter or DNS app on this PC answers lookups) is shown in the Connection group, because the DNS tab will test and change it.
+- **Snapshot compare** only compares a server with the same server (a nearby and an international server aren't comparable), and marks a change as noise when it is under 1 ms and 5% for ping, 5% for speed, or 1 point for lost pings.
+- **Region targets** all carry a `source` note; Epic Brazil was checked again (answers ping, about 236 ms from Algeria).
 
 ## Bandwidth Guard (Phase 2)
 

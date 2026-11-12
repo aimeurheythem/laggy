@@ -11,8 +11,15 @@ internal static class AppPaths
     private static string Init()
     {
         var args = Environment.GetCommandLineArgs();
-        bool selfTest = args.Contains("--selftest") || args.Contains("--scantest");
+        bool selfTest = args.Contains("--selftest") || args.Contains("--scantest") || args.Contains("--nettest");
         var common = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        // Unit tests point this at a temporary folder so they never touch the real backup.
+        var custom = Environment.GetEnvironmentVariable("LAGGY_DATA_DIR");
+        if (!string.IsNullOrWhiteSpace(custom))
+        {
+            try { Directory.CreateDirectory(custom); } catch { }
+            return custom;
+        }
         var dir = selfTest ? Path.Combine(Path.GetTempPath(), "Laggy-selftest") : Path.Combine(common, "Laggy");
         // The app was called ZeroLag before: keep its backups (needed for undo), settings and log.
         var old = Path.Combine(common, "ZeroLag");

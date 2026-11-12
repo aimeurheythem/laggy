@@ -1,0 +1,134 @@
+{
+  // Laggy network optimizer settings. Edit freely; Laggy reads this file when it starts.
+  // "verified": true means the value was confirmed live (2026-11-12) or from the publisher.
+  // "verified": false means it could not be confirmed and may be wrong: check it before relying on it.
+  "version": 1,
+
+  "games": [
+    {
+      "id": "cs2", "name": "Counter-Strike 2", "exes": ["cs2.exe"], "antiCheat": "VAC",
+      "verified": true, "source": "Found at steamapps\\common\\Counter-Strike Global Offensive\\game\\bin\\win64\\cs2.exe",
+      "regions": { "kind": "steam-sdr", "appId": 730 },
+      "howToPickRegion": "CS2 picks the server by ping through Valve's relay network. In Settings > Game, 'Max acceptable matchmaking ping' keeps far regions out of your matches."
+    },
+    {
+      "id": "valorant", "name": "Valorant", "exes": ["VALORANT-Win64-Shipping.exe"], "antiCheat": "Riot Vanguard",
+      "verified": false, "source": "Widely documented process name; Valorant is not installed on the PC this was checked on",
+      "regions": { "kind": "aws" },
+      "howToPickRegion": "Valorant picks the server inside your account's region by ping. You can choose the server yourself only in custom games."
+    },
+    {
+      "id": "fortnite", "name": "Fortnite", "exes": ["FortniteClient-Win64-Shipping.exe"], "antiCheat": "Easy Anti-Cheat / BattlEye",
+      "verified": false, "source": "Widely documented process name; Fortnite is not installed on the PC this was checked on",
+      "regions": { "kind": "epic" },
+      "howToPickRegion": "Settings > Game > Matchmaking Region. Pick the region Laggy ranks first."
+    },
+    {
+      "id": "fc27", "name": "EA SPORTS FC 27", "exes": ["FC27.exe", "FC26.exe"], "antiCheat": "EA Javelin",
+      "verified": false, "source": "FC26.exe appears in EA forum posts; FC27.exe is assumed from the same naming pattern",
+      "regions": { "kind": "aws" },
+      "howToPickRegion": "FC picks the server automatically by ping. Laggy's ranking shows which nearby data centre suits your connection best."
+    },
+    {
+      "id": "efootball", "name": "eFootball", "exes": ["eFootball.exe"], "antiCheat": "Konami (not documented)",
+      "verified": true, "source": "Found at steamapps\\common\\eFootball\\eFootball\\Binaries\\Win64\\eFootball.exe",
+      "regions": { "kind": "aws" },
+      "howToPickRegion": "eFootball picks the server automatically. Laggy's ranking shows which nearby data centre suits your connection best."
+    }
+  ],
+
+  // Targets for the latency check. Your router is always added first.
+  "pingTargets": [
+    { "name": "Cloudflare", "host": "1.1.1.1", "verified": true, "source": "Answered ping and TCP 443" },
+    { "name": "Google", "host": "8.8.8.8", "verified": true, "source": "Answered ping" },
+    { "name": "Cloudflare (IPv6)", "host": "2606:4700:4700::1111", "ipv6": true, "verified": false, "source": "Cloudflare's published address; the test PC had no IPv6" }
+  ],
+  "routeTarget": "8.8.8.8",
+
+  "speedTest": {
+    "downUrl": "https://speed.cloudflare.com/__down?bytes={0}",
+    "upUrl": "https://speed.cloudflare.com/__up",
+    // Pinged during the test: one nearby, one far away (international links can bloat too).
+    "pingHosts": ["1.1.1.1", "8.8.8.8"],
+    "streams": 4,
+    "seconds": 8,
+    "verified": true, "source": "Download and upload both returned HTTP 200 for 25 MB requests (100 MB downloads are refused with 403)"
+  },
+
+  "asn": {
+    "originZone": "origin.asn.cymru.com",
+    "origin6Zone": "origin6.asn.cymru.com",
+    "nameZone": "asn.cymru.com",
+    "verified": true, "source": "Team Cymru IP-to-ASN DNS service answered TXT queries"
+  },
+
+  "geoIp": { "url": "https://ipinfo.io/{0}/json", "verified": true, "source": "Answered without a key" },
+
+  // Apps the Bandwidth Guard never limits. Your games are never limited either.
+  "neverLimit": [
+    { "exe": "Discord.exe", "why": "Voice chat" },
+    { "exe": "DiscordPTB.exe", "why": "Voice chat" },
+    { "exe": "DiscordCanary.exe", "why": "Voice chat" },
+    { "exe": "ts3client_win64.exe", "why": "Voice chat (TeamSpeak 3)" },
+    { "exe": "TeamSpeak.exe", "why": "Voice chat (TeamSpeak)" },
+    { "exe": "mumble.exe", "why": "Voice chat (Mumble)" },
+    { "exe": "obs64.exe", "why": "Streaming (OBS)" }
+  ],
+
+  // Launchers with no official way to pause downloads from outside. Laggy only warns.
+  "launchers": [
+    { "exe": "steam.exe", "name": "Steam", "howToPause": "Steam > Downloads > Pause" },
+    { "exe": "EpicGamesLauncher.exe", "name": "Epic Games Launcher", "howToPause": "Epic Games Launcher > Downloads > Pause" },
+    { "exe": "EADesktop.exe", "name": "EA app", "howToPause": "EA app > Downloads > Pause" },
+    { "exe": "Battle.net.exe", "name": "Battle.net", "howToPause": "Battle.net > the game's update bar > Pause" },
+    { "exe": "RiotClientServices.exe", "name": "Riot Client", "howToPause": "Riot Client > the update bar > Pause" },
+    { "exe": "upc.exe", "name": "Ubisoft Connect", "howToPause": "Ubisoft Connect > Downloads > Pause" },
+    { "exe": "GalaxyClient.exe", "name": "GOG Galaxy", "howToPause": "GOG Galaxy > Downloads > Pause" }
+  ],
+
+  // Region test targets. "epic" = Fortnite's own ping hosts. "aws" = AWS data centres, used as an
+  // approximation for games whose publishers don't publish server addresses.
+  "regionTargets": [
+    { "group": "epic", "id": "gb", "name": "London", "region": "Europe", "area": "EU", "host": "ping-gb.ds.on.epicgames.com", "verified": true, "source": "Epic ping host, answered ping 2026-11-12" },
+    { "group": "epic", "id": "fr", "name": "Paris", "region": "Europe", "area": "EU", "host": "ping-fr.ds.on.epicgames.com", "verified": true, "source": "Epic ping host, answered ping 2026-11-12" },
+    { "group": "epic", "id": "de", "name": "Frankfurt", "region": "Europe", "area": "EU", "host": "ping-de.ds.on.epicgames.com", "verified": true, "source": "Epic ping host, answered ping 2026-11-12" },
+    { "group": "epic", "id": "bah", "name": "Bahrain", "region": "Middle East", "area": "ME", "host": "ping-bah.ds.on.epicgames.com", "verified": true, "source": "Epic ping host, answered ping 2026-11-12" },
+    { "group": "epic", "id": "il", "name": "Israel", "region": "Middle East", "area": "ME", "host": "ping-il.ds.on.epicgames.com", "verified": true, "source": "Epic ping host, answered ping 2026-11-12" },
+    { "group": "epic", "id": "mum", "name": "Mumbai", "region": "Middle East", "area": "ME", "host": "ping-mum.ds.on.epicgames.com", "verified": true, "source": "Epic ping host, answered ping 2026-11-12" },
+    { "group": "epic", "id": "me", "name": "Middle East (region)", "region": "Middle East", "area": "ME", "host": "ping-me.ds.on.epicgames.com", "verified": false, "source": "Resolves but did not answer ping" },
+    { "group": "epic", "id": "va", "name": "Virginia", "region": "NA", "area": "NA", "host": "ping-va.ds.on.epicgames.com", "verified": true, "source": "Epic ping host, answered ping 2026-11-12" },
+    { "group": "epic", "id": "br", "name": "Brazil", "region": "Brazil", "area": "SA", "host": "ping-br.ds.on.epicgames.com", "verified": true, "source": "Epic ping host, answered ping 2026-11-12" },
+    { "group": "epic", "id": "tok", "name": "Tokyo", "region": "Asia", "area": "AS", "host": "ping-tok.ds.on.epicgames.com", "verified": true, "source": "Epic ping host, answered ping 2026-11-12" },
+
+    { "group": "aws", "id": "eu-central-1", "name": "Frankfurt", "region": "Europe", "area": "EU", "host": "dynamodb.eu-central-1.amazonaws.com", "port": 443, "verified": true, "source": "AWS endpoint, answered on port 443 2026-11-12; approximates the region" },
+    { "group": "aws", "id": "eu-west-3", "name": "Paris", "region": "Europe", "area": "EU", "host": "dynamodb.eu-west-3.amazonaws.com", "port": 443, "verified": true, "source": "AWS endpoint, answered on port 443 2026-11-12; approximates the region" },
+    { "group": "aws", "id": "eu-south-2", "name": "Spain", "region": "Europe", "area": "EU", "host": "dynamodb.eu-south-2.amazonaws.com", "port": 443, "verified": true, "source": "AWS endpoint, answered on port 443 2026-11-12; approximates the region" },
+    { "group": "aws", "id": "eu-south-1", "name": "Milan", "region": "Europe", "area": "EU", "host": "dynamodb.eu-south-1.amazonaws.com", "port": 443, "verified": true, "source": "AWS endpoint, answered on port 443 2026-11-12; approximates the region" },
+    { "group": "aws", "id": "eu-west-2", "name": "London", "region": "Europe", "area": "EU", "host": "dynamodb.eu-west-2.amazonaws.com", "port": 443, "verified": true, "source": "AWS endpoint, answered on port 443 2026-11-12; approximates the region" },
+    { "group": "aws", "id": "eu-west-1", "name": "Ireland", "region": "Europe", "area": "EU", "host": "dynamodb.eu-west-1.amazonaws.com", "port": 443, "verified": true, "source": "AWS endpoint, answered on port 443 2026-11-12; approximates the region" },
+    { "group": "aws", "id": "eu-north-1", "name": "Stockholm", "region": "Europe", "area": "EU", "host": "dynamodb.eu-north-1.amazonaws.com", "port": 443, "verified": true, "source": "AWS endpoint, answered on port 443 2026-11-12; approximates the region" },
+    { "group": "aws", "id": "me-central-1", "name": "UAE", "region": "Middle East", "area": "ME", "host": "dynamodb.me-central-1.amazonaws.com", "port": 443, "verified": true, "source": "AWS endpoint, answered on port 443 2026-11-12; approximates the region" },
+    { "group": "aws", "id": "il-central-1", "name": "Tel Aviv", "region": "Middle East", "area": "ME", "host": "dynamodb.il-central-1.amazonaws.com", "port": 443, "verified": true, "source": "AWS endpoint, answered on port 443 2026-11-12; approximates the region" },
+    { "group": "aws", "id": "me-south-1", "name": "Bahrain", "region": "Middle East", "area": "ME", "host": "dynamodb.me-south-1.amazonaws.com", "port": 443, "verified": false, "source": "Did not answer from the test network (opt-in AWS region)" },
+    { "group": "aws", "id": "us-east-1", "name": "N. Virginia", "region": "NA", "area": "NA", "host": "dynamodb.us-east-1.amazonaws.com", "port": 443, "verified": true, "source": "AWS endpoint, answered on port 443 2026-11-12; approximates the region" }
+  ],
+
+  "dnsServers": [
+    { "id": "cloudflare", "name": "Cloudflare", "v4": ["1.1.1.1", "1.0.0.1"], "v6": ["2606:4700:4700::1111", "2606:4700:4700::1001"], "verified": true, "source": "IPv4 answered; IPv6 not testable on the test PC" },
+    { "id": "google", "name": "Google", "v4": ["8.8.8.8", "8.8.4.4"], "v6": ["2001:4860:4860::8888", "2001:4860:4860::8844"], "verified": true, "source": "IPv4 answered; IPv6 not testable on the test PC" },
+    { "id": "quad9", "name": "Quad9", "v4": ["9.9.9.9", "149.112.112.112"], "v6": ["2620:fe::fe", "2620:fe::9"], "verified": true, "source": "IPv4 answered; IPv6 not testable on the test PC" },
+    { "id": "opendns", "name": "OpenDNS", "v4": ["208.67.222.222", "208.67.220.220"], "v6": ["2620:119:35::35", "2620:119:53::53"], "verified": true, "source": "IPv4 answered; IPv6 not testable on the test PC" },
+    { "id": "adguard", "name": "AdGuard", "v4": ["94.140.14.14", "94.140.15.15"], "v6": ["2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff"], "verified": true, "source": "IPv4 answered; IPv6 not testable on the test PC" }
+  ],
+  "dnsTestDomains": ["steamcommunity.com", "api.steampowered.com", "riotgames.com", "epicgames.com", "ea.com", "konami.com"],
+
+  // "Optimize for <game>": what each profile turns on. Tweak ids are Laggy's own (Network page).
+  "profiles": [
+    { "game": "cs2", "guard": true, "limitPercent": 75, "tweaks": ["gaming.gamemode", "gaming.dvr", "net.nicpower", "net.delivery"], "tip": "CS2 sends game traffic through Valve's relays; the region you get matters more than any PC setting." },
+    { "game": "valorant", "guard": true, "limitPercent": 75, "tweaks": ["gaming.gamemode", "gaming.dvr", "net.nicpower", "net.delivery"], "tip": "Valorant runs on Riot's own network. Upload spikes from other apps are the main thing you control." },
+    { "game": "fortnite", "guard": true, "limitPercent": 75, "tweaks": ["gaming.gamemode", "gaming.dvr", "net.nicpower", "net.delivery"], "tip": "Set the Matchmaking Region by hand to the one Laggy ranks first; 'Auto' can pick a busier one." },
+    { "game": "fc27", "guard": true, "limitPercent": 70, "tweaks": ["gaming.gamemode", "gaming.dvr", "net.nicpower", "net.delivery"], "tip": "FC is sensitive to jitter. Keep uploads off while you play: the Guard does that for apps on this PC." },
+    { "game": "efootball", "guard": true, "limitPercent": 70, "tweaks": ["gaming.gamemode", "gaming.dvr", "net.nicpower", "net.delivery"], "tip": "eFootball is sensitive to jitter. Keep uploads off while you play: the Guard does that for apps on this PC." },
+    { "game": "generic", "guard": true, "limitPercent": 75, "tweaks": ["gaming.gamemode", "gaming.dvr", "net.nicpower", "net.delivery"], "tip": "For any online game: wired connection, nothing uploading, nearest region." }
+  ]
+}

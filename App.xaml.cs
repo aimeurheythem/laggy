@@ -52,6 +52,17 @@ public partial class App : Application
             return;
         }
 
+        // Network diagnostics without the window, read-only, for checking the measurements: --nettest <output file> [quick|full]
+        int nt = Array.IndexOf(e.Args, "--nettest");
+        if (nt >= 0 && nt + 1 < e.Args.Length)
+        {
+            SelfTest = true;
+            TweakEngine.ReadOnly = true;
+            var what = nt + 2 < e.Args.Length ? e.Args[nt + 2] : "quick";
+            _ = Net.NetTest.RunAsync(e.Args[nt + 1], what).ContinueWith(_ => Dispatcher.BeginInvoke(new Action(Shutdown)));
+            return;
+        }
+
         // Started by Laggy itself, without administrator rights, to load the dock plugin into Explorer: --dock-load <plugin dll>
         int dl = Array.IndexOf(e.Args, "--dock-load");
         if (dl >= 0 && dl + 1 < e.Args.Length)
@@ -215,6 +226,15 @@ public partial class App : Application
                     Snapshot(w, Path.Combine(shots, "00-max.png"));
                     w.WindowState = WindowState.Normal;
                     await Task.Delay(600);
+                }
+                if (w.CurrentTitle == "Network Optimizer")
+                {
+                    for (int s = 1; s <= 4; s++)
+                    {
+                        w.ScrollDown();
+                        await Task.Delay(500);
+                        Snapshot(w, Path.Combine(shots, $"{i:00}-{s}.png"));
+                    }
                 }
             }
             // The uninstall window, with no button pressed (read-only mode blocks every action anyway).
