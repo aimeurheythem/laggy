@@ -1,11 +1,16 @@
+using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.Json;
 using Path = System.IO.Path;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
+using Windows.UI.Xaml.Automation;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Hosting;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Shapes;
 
 namespace Laggy.Dock;
@@ -89,7 +94,13 @@ internal sealed class DockBar
     private readonly FrameworkElement frame;
 
     // Inset 1 lets the dock fill almost the whole 48 px taskbar; Explorer fixes the window height.
-    private const double Gap = 2, PadX = 10, Inset = 1, Radius = 16;
+    // Gap leaves room for the macOS-style separator between the app buttons and the tray.
+    private const double Gap = 16, PadX = 8, Inset = 1, Radius = 17;
+    // Running indicator: a small round dot under the icon, like macOS.
+    private const double Dot = 4;
+    // macOS dock proportions, measured from a Mac screenshot: icons about 58% of the dock's height, and an icon
+    // every 1.22 icon widths. Windows draws 24 px icons in 44 px buttons. Square icons get small rounded corners.
+    private const double IconSize = 28, StartSize = 23, Slot = 38, IconRadius = 6;
     // The magnifier spreads over this many pixels on each side of the pointer.
     private const double Reach = 120;
 
@@ -99,6 +110,7 @@ internal sealed class DockBar
     private Shape? _fill, _stroke, _edge;
     private Canvas? _layer;
     private Grid? _pill;
+    private Shape? _separator;
     private bool _applied, _rendering;
     private int _findAttempts;
     private readonly PointerEventHandler _moved, _exited;
@@ -112,6 +124,18 @@ internal sealed class DockBar
     private readonly TranslateTransform _trayShift = new();
     private readonly ConditionalWeakTable<UIElement, Original> _touched = new();
     private sealed record Original(Transform? Transform);
+
+    // Explorer's own values on the parts restyled inside each app button, to put back when the dock turns off.
+    // Keyed by element equality: Explorer's elements come back as a new wrapper on each lookup, but wrappers of
+    // the same element are equal. Cleared when the dock turns off.
+    private readonly Dictionary<FrameworkElement, Look> _looks = [];
+    private sealed record Look(double MinWidth, double MaxWidth, double MinHeight, double MaxHeight, double RadiusX, double RadiusY, Brush? Fill, Visibility Visibility);
+    // Explorer creates a button's running indicator only once its app runs; this restyles new ones.
+    private DispatcherTimer? _restyle;
+    // Sharp icons (see IconLoader), one bitmap per app on this taskbar's thread, and Explorer's own icons to put back.
+    private readonly Dictionary<string, WriteableBitmap> _sharp = [];
+    private readonly HashSet<string> _loading = [];
+    private readonly Dictionary<Image, ImageSource?> _sources = [];
 
     // Magnifier state. _left is where the app buttons start once centred.
     private double _pointerX, _strength, _target, _left;
@@ -206,6 +230,8 @@ internal sealed class DockBar
             // A canvas measures as zero, so the dock background never changes the taskbar's own layout.
             _layer = new Canvas { IsHitTestVisible = false };
             _layer.Children.Add(_pill);
+            _separator = Glass.Separator();
+            _layer.Children.Add(_separator);
             Grid.SetColumnSpan(_layer, Math.Max(1, _container.ColumnDefinitions.Count));
             Grid.SetRowSpan(_layer, Math.Max(1, _container.RowDefinitions.Count));
             _container.Children.Insert(0, _layer);
@@ -222,6 +248,9 @@ internal sealed class DockBar
             _tray.SizeChanged += OnSize;
             _container.AddHandler(UIElement.PointerMovedEvent, _moved, true);
             _container.AddHandler(UIElement.PointerExitedEvent, _exited, true);
+            _restyle = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _restyle.Tick += (_, _) => StyleItems();
+            _restyle.Start();
             _applied = true;
             Log.Write("Dock on");
         }
@@ -239,10 +268,14 @@ internal sealed class DockBar
         ResetMagnifier();
         foreach (var item in Items())
             if (_touched.TryGetValue(item, out var o)) { item.RenderTransform = o.Transform; _touched.Remove(item); }
+        _restyle?.Stop();
+        _restyle = null;
+        UnstyleItems();
 
         if (_layer != null) _container.Children.Remove(_layer);
         _layer = null;
         _pill = null;
+        _separator = null;
         frame.HorizontalAlignment = _frameAlign;
         frame.Margin = _frameMargin;
         frame.Width = _frameWidth;
@@ -266,8 +299,118 @@ internal sealed class DockBar
         _left = Math.Max(PadX, Math.Round((c - (f + Gap + t)) / 2));
         if (Math.Abs(frame.Margin.Left - _left) > 0.5)
             frame.Margin = new Thickness(_left, _frameMargin.Top, 0, _frameMargin.Bottom);
+        StyleItems();
         Magnify();
     }
+
+    /// <summary>
+    /// macOS look inside each app button: a small round dot as the running indicator, and no hover or active
+    /// highlight square behind the icon. Min and max sizes are used because Explorer's visual states animate Width.
+    /// Runs on layout changes, so buttons of newly opened apps are styled too.
+    /// </summary>
+    private void StyleItems()
+    {
+        if (!_applied) return;
+        foreach (var item in Items())
+        {
+            if (Find(item, "Icon") is { } icon)
+            {
+                // Only icon buttons get the narrow slot; others, like the search box, keep their own width.
+                if (!_looks.ContainsKey(item))
+                {
+                    _looks.Add(item, Capture(item));
+                    item.MinWidth = item.MaxWidth = Slot;
+                }
+                // The panel inside the button is 44 px wide; narrowed too, so the icon stays centred in its slot.
+                if (Find(item, "IconPanel") is { } panel && !_looks.ContainsKey(panel))
+                {
+                    _looks.Add(panel, Capture(panel));
+                    panel.MinWidth = panel.MaxWidth = Slot;
+                }
+                if (!_looks.ContainsKey(icon))
+                {
+                    _looks.Add(icon, Capture(icon));
+                    // App icons are bitmaps with built-in padding; the Start logo is a vector that fills its box, so it is drawn smaller.
+                    double size = icon is Image ? IconSize : StartSize;
+                    icon.MinWidth = icon.MaxWidth = icon.MinHeight = icon.MaxHeight = size;
+                    if (icon is Image) Round(icon);
+                }
+                if (icon is Image img) Sharpen(item, img);
+            }
+            if (Find(item, "RunningIndicator") is Rectangle dot && !_looks.ContainsKey(dot))
+            {
+                _looks.Add(dot, Capture(dot));
+                dot.MinWidth = dot.MaxWidth = dot.MinHeight = dot.MaxHeight = Dot;
+                dot.RadiusX = dot.RadiusY = Dot / 2;
+                dot.Fill = Glass.DotBrush();
+            }
+            if (Find(item, "BackgroundElement") is { } back && !_looks.ContainsKey(back))
+            {
+                // Collapsed, not transparent: Explorer's hover and active states animate its opacity.
+                _looks.Add(back, Capture(back));
+                back.Visibility = Visibility.Collapsed;
+            }
+        }
+    }
+
+    /// <summary>Small rounded corners on the icon; icons that are already round or padded are not visibly changed.</summary>
+    private static void Round(FrameworkElement icon)
+    {
+        var visual = ElementCompositionPreview.GetElementVisual(icon);
+        var shape = visual.Compositor.CreateRoundedRectangleGeometry();
+        shape.Size = new Vector2((float)IconSize);
+        shape.CornerRadius = new Vector2((float)IconRadius);
+        visual.Clip = visual.Compositor.CreateGeometricClip(shape);
+    }
+
+    /// <summary>Swaps Explorer's 24 px icon for the app's own icon at the drawn pixel size, once the shell has loaded it.</summary>
+    private void Sharpen(FrameworkElement item, Image img)
+    {
+        if (IconLoader.AppId(item.GetValue(AutomationProperties.AutomationIdProperty) as string) is not { } id) return;
+        if (!_sharp.TryGetValue(id, out var bitmap))
+        {
+            var task = IconLoader.Get(id, IconLoader.AppName(item.GetValue(AutomationProperties.NameProperty) as string), (int)Math.Round(IconSize * (frame.XamlRoot?.RasterizationScale ?? 1)));
+            if (!task.IsCompleted)
+            {
+                if (_loading.Add(id)) task.ContinueWith(_ => Run(() => { _loading.Remove(id); StyleItems(); }));
+                return;
+            }
+            if (task.Status != TaskStatus.RanToCompletion || task.Result is not { } pixels) return;
+            bitmap = new WriteableBitmap(pixels.Width, pixels.Height);
+            using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(pixels.Bgra);
+            bitmap.Invalidate();
+            _sharp[id] = bitmap;
+        }
+        if (Equals(img.Source, bitmap)) return;
+        _sources.TryAdd(img, img.Source);
+        img.Source = bitmap;
+    }
+
+    private void UnstyleItems()
+    {
+        foreach (var (img, source) in _sources)
+        {
+            try { img.Source = source; } catch { }
+        }
+        _sources.Clear();
+        foreach (var (part, o) in _looks)
+        {
+            try
+            {
+                part.MinWidth = o.MinWidth; part.MaxWidth = o.MaxWidth;
+                part.MinHeight = o.MinHeight; part.MaxHeight = o.MaxHeight;
+                part.Visibility = o.Visibility;
+                if (part is Rectangle r) { r.RadiusX = o.RadiusX; r.RadiusY = o.RadiusY; r.Fill = o.Fill; }
+                if (part is Image) ElementCompositionPreview.GetElementVisual(part).Clip = null;
+            }
+            catch { } // the button was closed meanwhile
+        }
+        _looks.Clear();
+    }
+
+    private static Look Capture(FrameworkElement e) => e is Rectangle r
+        ? new Look(r.MinWidth, r.MaxWidth, r.MinHeight, r.MaxHeight, r.RadiusX, r.RadiusY, r.Fill, r.Visibility)
+        : new Look(e.MinWidth, e.MaxWidth, e.MinHeight, e.MaxHeight, 0, 0, null, e.Visibility);
 
     // ---- Magnifier ----
 
@@ -334,7 +477,11 @@ internal sealed class DockBar
     private void Magnify()
     {
         if (!_applied || _container == null || _repeater == null || _tray == null || _pill == null) return;
-        double extra = (DockEngine.Settings.MaxScale - 1) * _strength;
+        // Icons grow upwards from their bottom edge. Explorer cuts off anything above the 48 px taskbar, so the
+        // growth is capped to keep the magnified icon 2 px inside its top edge.
+        double iconBottom = (_container.ActualHeight + IconSize) / 2;
+        double fit = Math.Max(1, (iconBottom - 2) / IconSize);
+        double extra = (Math.Min(DockEngine.Settings.MaxScale, fit) - 1) * _strength;
         double origin = _repeater.TransformToVisual(_container).TransformPoint(default).X;
 
         foreach (var item in Items())
@@ -344,7 +491,7 @@ internal sealed class DockBar
             double w = item.ActualWidth, h = item.ActualHeight;
             double d = origin + item.ActualOffset.X + w / 2 - _pointerX;
             ct.CenterX = w / 2;
-            ct.CenterY = h - 8; // grow upwards from near the bottom, like the macOS dock, staying inside the 48 px taskbar
+            ct.CenterY = (h + IconSize) / 2; // the icon's bottom edge, so it grows upwards like the macOS dock
             ct.ScaleX = ct.ScaleY = 1 + extra * Bell(Math.Abs(d));
             ct.TranslateX = Math.Sign(d) * extra * Spread(Math.Abs(d));
         }
@@ -363,6 +510,15 @@ internal sealed class DockBar
         Canvas.SetTop(_pill, Inset);
         _pill.Width = Math.Max(0, width);
         _pill.Height = height;
+
+        // Separator between the app buttons and the tray, centred in the gap, about two thirds of the dock tall.
+        if (_separator != null)
+        {
+            double sh = Math.Round(height * 0.62);
+            _separator.Height = sh;
+            Canvas.SetLeft(_separator, Math.Round(right + grow + Gap / 2));
+            Canvas.SetTop(_separator, Math.Round(Inset + (height - sh) / 2));
+        }
     }
 
 #if DOCKTEST
@@ -431,16 +587,22 @@ internal sealed class DockBar
 }
 
 /// <summary>
-/// The dock background: an approximation of macOS Liquid Glass with system XAML. A blurred, lightly tinted
-/// backdrop, a soft sheen across the top, a bright rim that catches light at the top edge, and a thin dark outline
-/// so the glass stays visible on light wallpapers. Follows the Windows light or dark mode at the time the dock turns on.
+/// The dock background, styled after the macOS dock: smoky glass over Explorer's own taskbar acrylic, a thin rim
+/// that is brightest along the top, and a faint dark hairline outside it.
 /// </summary>
 internal static class Glass
 {
-    public const double TintOpacity = 0.15, Luminosity = 0.45;
+    // The taskbar's own acrylic is made neutral and clear; the dock's smoky glass is drawn by the layers in Build.
+    public const double TintOpacity = 0, Luminosity = 0;
+    private static readonly Windows.UI.Color Neutral = Windows.UI.Color.FromArgb(255, 128, 128, 128);
 
-    // Both taskbars can share one brush: it is thinned by the first dock and put back by the last.
-    private sealed class Saved(double tint, double? luminosity) { public readonly double Tint = tint; public readonly double? Luminosity = luminosity; public int Users; }
+    // Both taskbars can share one brush: it is changed by the first dock and put back by the last.
+    private sealed class Saved(double tint, double? luminosity, Windows.UI.Color color, Windows.UI.Color fallback)
+    {
+        public readonly double Tint = tint; public readonly double? Luminosity = luminosity;
+        public readonly Windows.UI.Color Color = color, Fallback = fallback;
+        public int Users;
+    }
     private static readonly ConditionalWeakTable<AcrylicBrush, Saved> Thinned = new();
     private static readonly object Gate = new();
 
@@ -450,7 +612,10 @@ internal static class Glass
         {
             if (!Thinned.TryGetValue(brush, out var saved))
             {
-                Thinned.Add(brush, saved = new Saved(brush.TintOpacity, brush.TintLuminosityOpacity));
+                Thinned.Add(brush, saved = new Saved(brush.TintOpacity, brush.TintLuminosityOpacity, brush.TintColor, brush.FallbackColor));
+                brush.TintColor = Neutral;
+                // With transparency effects off Windows draws this colour instead of glass; keep it see-through too.
+                brush.FallbackColor = Windows.UI.Color.FromArgb(0, 0, 0, 0);
                 brush.TintOpacity = TintOpacity;
                 brush.TintLuminosityOpacity = Luminosity;
             }
@@ -463,58 +628,73 @@ internal static class Glass
         lock (Gate)
         {
             if (!Thinned.TryGetValue(brush, out var saved) || --saved.Users > 0) return;
+            brush.TintColor = saved.Color;
+            brush.FallbackColor = saved.Fallback;
             brush.TintOpacity = saved.Tint;
             brush.TintLuminosityOpacity = saved.Luminosity;
             Thinned.Remove(brush);
         }
     }
 
+    /// <summary>
+    /// The layers, measured from a macOS dock screenshot: smoky glass that greys the wallpaper at the top and darkens it
+    /// towards the bottom, a faint dark outline, and a 1 px rim that is brightest along the top.
+    /// </summary>
     public static Grid Build(Brush? native, double radius)
     {
-        bool light = UsesLightTheme();
         var corner = new CornerRadius(radius);
         var grid = new Grid { IsHitTestVisible = false };
 
-        // 1. Frosted backdrop: Explorer's own taskbar acrylic. Acrylic brushes made here do not render inside
-        //    Explorer's taskbar, but the taskbar's own brush does, with the real blur behind the taskbar.
-        grid.Children.Add(new Border
-        {
-            CornerRadius = corner,
-            Background = native ?? new SolidColorBrush(light ? Argb(235, 236, 236, 240) : Argb(235, 38, 38, 42)),
-        });
+        // 1. Backdrop: Explorer's own taskbar acrylic (blur when transparency effects are on), made clear by Thin.
+        //    Acrylic brushes made here do not render inside Explorer's taskbar, but the taskbar's own brush does.
+        if (native != null) grid.Children.Add(new Border { CornerRadius = corner, Background = native });
 
-        // 2. Sheen: light falls on the upper half of the glass and fades out before the middle.
+        // 2. Smoky glass: light grey over the top, near black over the bottom, each partly see-through.
         grid.Children.Add(new Border
         {
             CornerRadius = corner,
             Background = Vertical(
-                (0.00, Argb(light ? (byte)110 : (byte)52, 255, 255, 255)),
-                (0.48, Argb(light ? (byte)26 : (byte)10, 255, 255, 255)),
-                (1.00, Argb(light ? (byte)18 : (byte)14, 255, 255, 255))),
+                (0.00, Argb(135, 130, 130, 130)),
+                (0.08, Argb(135, 130, 130, 130)),
+                (0.23, Argb(120, 92, 92, 92)),
+                (0.50, Argb(107, 35, 35, 35)),
+                (0.69, Argb(90, 14, 14, 14)),
+                (0.88, Argb(82, 3, 3, 3)),
+                (1.00, Argb(82, 3, 3, 3))),
         });
 
-        // 3. Dark outline just outside the rim, for contrast on bright wallpapers.
+        // 3. Faint dark outline just outside the rim.
         grid.Children.Add(new Border
         {
             CornerRadius = corner,
             BorderThickness = new Thickness(1),
-            BorderBrush = new SolidColorBrush(light ? Argb(40, 0, 0, 0) : Argb(110, 0, 0, 0)),
+            BorderBrush = new SolidColorBrush(Argb(34, 0, 0, 0)),
         });
 
-        // 4. Rim: bright at the top edge, dimmer down the sides, a faint return at the bottom, like refracted light.
+        // 4. Rim: brightest along the top, softer down the sides and along the bottom.
         grid.Children.Add(new Border
         {
             Margin = new Thickness(1),
             CornerRadius = new CornerRadius(Math.Max(0, radius - 1)),
             BorderThickness = new Thickness(1),
             BorderBrush = Vertical(
-                (0.00, Argb(light ? (byte)220 : (byte)150, 255, 255, 255)),
-                (0.35, Argb(light ? (byte)70 : (byte)34, 255, 255, 255)),
-                (0.80, Argb(light ? (byte)40 : (byte)18, 255, 255, 255)),
-                (1.00, Argb(light ? (byte)120 : (byte)70, 255, 255, 255))),
+                (0.00, Argb(90, 255, 255, 255)),
+                (0.50, Argb(42, 255, 255, 255)),
+                (1.00, Argb(45, 255, 255, 255))),
         });
         return grid;
     }
+
+    /// <summary>The thin light vertical line between the app buttons and the tray.</summary>
+    public static Shape Separator() => new Rectangle
+    {
+        Width = 1,
+        IsHitTestVisible = false,
+        Fill = new SolidColorBrush(Argb(135, 255, 255, 255)),
+    };
+
+    /// <summary>The running indicator dot: soft white, like the macOS dock.</summary>
+    public static Brush DotBrush() => new SolidColorBrush(Argb(255, 243, 243, 245));
 
     private static LinearGradientBrush Vertical(params (double Offset, Windows.UI.Color Color)[] stops)
     {
@@ -523,16 +703,5 @@ internal static class Glass
         return brush;
     }
 
-    private static Windows.UI.Color Rgb(byte r, byte g, byte b) => Argb(255, r, g, b);
     private static Windows.UI.Color Argb(byte a, byte r, byte g, byte b) => Windows.UI.Color.FromArgb(a, r, g, b);
-
-    private static bool UsesLightTheme()
-    {
-        try
-        {
-            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            return key?.GetValue("SystemUsesLightTheme") is int v && v != 0;
-        }
-        catch { return false; }
-    }
 }
