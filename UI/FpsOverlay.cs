@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using System.Windows.Threading;
 
 namespace Laggy;
@@ -16,10 +17,12 @@ namespace Laggy;
 internal sealed class FpsOverlay : Window
 {
     private static FpsOverlay? _current;
+    private static readonly Brush Steady = Frozen(new SolidColorBrush(Color.FromRgb(0xF2, 0xF2, 0xF2)));
+    private static Brush Frozen(Brush b) { b.Freeze(); return b; }
     private readonly FpsMonitor _monitor = new();
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(500) };
-    private readonly TextBlock _fps, _unit, _detail;
-    private readonly Border _card;
+    private readonly TextBlock _fps, _unit;
+    private readonly StackPanel _card;
     private long _lastLog;
 
     /// <summary>Shows or hides the counter to match the setting. Needs administrator rights (ETW).</summary>
@@ -65,25 +68,19 @@ internal sealed class FpsOverlay : Window
         ResizeMode = ResizeMode.NoResize;
         Title = "Laggy FPS";
 
-        _fps = new TextBlock { FontFamily = Theme.Display, FontSize = 26, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Bottom };
-        _unit = new TextBlock { Text = " FPS", FontFamily = Theme.Display, FontSize = 12, Foreground = new SolidColorBrush(Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF)), Margin = new Thickness(2, 0, 0, 4), VerticalAlignment = VerticalAlignment.Bottom };
-        _detail = new TextBlock { FontFamily = Theme.Display, FontSize = 11, Foreground = new SolidColorBrush(Color.FromArgb(0xC0, 0xFF, 0xFF, 0xFF)), Margin = new Thickness(0, 1, 0, 0) };
-        var top = new StackPanel { Orientation = Orientation.Horizontal };
-        top.Children.Add(_fps);
-        top.Children.Add(_unit);
-        var stack = new StackPanel();
-        stack.Children.Add(top);
-        stack.Children.Add(_detail);
-        _card = new Border
+        // Just the number, no box: a soft shadow keeps it readable over bright and dark scenes alike.
+        _fps = new TextBlock { FontFamily = Theme.Display, FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Steady, VerticalAlignment = VerticalAlignment.Bottom };
+        _unit = new TextBlock { Text = "FPS", FontFamily = Theme.Display, FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromArgb(0xB0, 0xF2, 0xF2, 0xF2)), Margin = new Thickness(3, 0, 0, 3), VerticalAlignment = VerticalAlignment.Bottom };
+        _card = new StackPanel
         {
-            Background = new SolidColorBrush(Color.FromArgb(0xB8, 0x10, 0x10, 0x12)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(10, 4, 12, 6),
-            Child = stack,
+            Orientation = Orientation.Horizontal,
+            Opacity = 0.9,
+            Margin = new Thickness(4),
             Visibility = Visibility.Collapsed,
+            Effect = new DropShadowEffect { Color = Colors.Black, ShadowDepth = 1, Direction = 270, BlurRadius = 4, Opacity = 0.8 },
         };
+        _card.Children.Add(_fps);
+        _card.Children.Add(_unit);
         Content = _card;
 
         _tick.Tick += (_, _) => Update();
@@ -102,16 +99,16 @@ internal sealed class FpsOverlay : Window
         }
         catch (Exception ex) { Log.Write("FPS overlay: " + ex.Message); }
 
-        if (r == null || r.Fps < 1)
+        // Nothing drawing frames, or Laggy's own window in front: no counter.
+        if (r == null || r.Fps < 1 || r.Pid == Environment.ProcessId)
         {
             _card.Visibility = Visibility.Collapsed;
             return;
         }
         _fps.Text = r.Fps.ToString("0");
-        // Green when the slowest frames keep up with the rest, amber for some stutter, red for heavy stutter.
+        // White while frames are even; color only speaks up for stutter (amber some, red heavy).
         double steady = r.Low1Fps / Math.Max(1, r.Fps);
-        _fps.Foreground = steady >= 0.8 ? Theme.Good : steady >= 0.5 ? Theme.Caution : Theme.Critical;
-        _detail.Text = $"{r.FrameMs:0.0} ms   1% low {r.Low1Fps:0}" + (r.Name.Length > 0 ? "   " + r.Name : "");
+        _fps.Foreground = steady >= 0.8 ? Steady : steady >= 0.5 ? Theme.Caution : Theme.Critical;
         _card.Visibility = Visibility.Visible;
         StayOnTop();
         if (Environment.TickCount64 - _lastLog > 30_000)
@@ -124,8 +121,8 @@ internal sealed class FpsOverlay : Window
     private void PlaceTopRight()
     {
         var area = SystemParameters.WorkArea;
-        Left = area.Right - ActualWidth - 16;
-        Top = area.Top + 16;
+        Left = area.Right - ActualWidth - 12;
+        Top = area.Top + 8;
     }
 
     protected override void OnClosed(EventArgs e)
