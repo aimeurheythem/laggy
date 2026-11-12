@@ -6,7 +6,7 @@ namespace Laggy;
 /// <summary>The network optimizer: diagnostics, Bandwidth Guard, live match monitor, regions, DNS and reports, one tab each.</summary>
 public sealed class NetworkPage : PageBase
 {
-    private readonly List<NetTab> _tabs = [new DiagnoseTab(), new GuardTab(), new LiveTab()];
+    private readonly List<NetTab> _tabs = [new DiagnoseTab(), new GuardTab(), new LiveTab(), new RegionsTab()];
     private readonly ContentControl _body = new() { Focusable = false };
     private NetTab? _current;
     private bool _visible;
@@ -36,6 +36,7 @@ public sealed class NetworkPage : PageBase
     }
 
     internal int TabCount => _tabs.Count;
+    internal Task<bool> SelfTestAsync(int i) => _tabs[i].SelfTestAsync();
     internal void SelectTab(int i) => _buttons[i].IsChecked = true;
 
     private void Show(NetTab tab)

@@ -72,6 +72,9 @@ public sealed class NetSettings
     public bool LiveEnabled { get; set; }
     /// <summary>Other apps share this percentage of the measured upload during a match (50 to 95).</summary>
     public int GuardLimitPercent { get; set; } = 75;
+    /// <summary>Regions tab: the game last picked, and whether to test other continents too.</summary>
+    public string? RegionsGame { get; set; }
+    public bool RegionsAllAreas { get; set; }
     public bool GuardPauseOneDrive { get; set; } = true;
     public bool GuardCapWindowsUpdate { get; set; } = true;
     /// <summary>Exes the user added to the never-limit list, and defaults they took off it.</summary>

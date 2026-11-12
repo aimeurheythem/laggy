@@ -13,6 +13,8 @@ public sealed class NetConfig
     public SpeedTestDef SpeedTest { get; set; } = new();
     public AsnDef Asn { get; set; } = new();
     public GeoIpDef GeoIp { get; set; } = new();
+    /// <summary>Valve's relay list for a Steam game ({0} = app id).</summary>
+    public string SteamSdrUrl { get; set; } = "https://api.steampowered.com/ISteamApps/GetSDRConfig/v1/?appid={0}";
     public List<NeverLimitDef> NeverLimit { get; set; } = [];
     public List<LauncherDef> Launchers { get; set; } = [];
     public List<RegionTargetDef> RegionTargets { get; set; } = [];

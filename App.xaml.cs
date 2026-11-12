@@ -253,6 +253,19 @@ public partial class App : Application
                             await Task.Delay(500);
                             Snapshot(w, Path.Combine(shots, $"{i:00}-tab{tab}-{s}.png"));
                         }
+                        if (await NetworkPage.Instance.SelfTestAsync(tab))
+                            for (int s = 0; s <= 2; s++)
+                            {
+                                if (s == 0) w.ScrollToTop(); else w.ScrollDown();
+                                await Task.Delay(600);
+                                Snapshot(w, Path.Combine(shots, $"{i:00}-tab{tab}-run{s}.png"));
+                            }
+                    }
+                    // A second pass: each tab rebuilds on Shown, which must not re-parent kept elements.
+                    for (int tab = 0; tab < (NetworkPage.Instance?.TabCount ?? 0); tab++)
+                    {
+                        NetworkPage.Instance!.SelectTab(tab);
+                        await Task.Delay(400);
                     }
                     NetworkPage.Instance?.SelectTab(0);
                 }

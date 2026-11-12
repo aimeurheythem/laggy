@@ -107,3 +107,17 @@ What was chosen and why, one or two lines each. Newest decisions are added at th
 - **Tray:** the tooltip shows "Laggy: <game> <ping> ms" during a match. No balloon per spike, to avoid noise during play.
 - **Shared ETW session:** the Guard and the live monitor share one kernel session. Each gets its own traffic rate window (`Sample(owner)`), and the session is released only when both have stopped.
 - **Not verifiable here:** ETW server detection needs an elevated Laggy and a real match. The loop itself is covered by an integration test against the real router.
+
+## Phase 4: Regions
+
+- **Sources per game:** CS2 uses Valve's live relay list (`GetSDRConfig`, app 730, no key; URL in network-config.json). It was checked on 2026-11-12: 53 relay sites, and the relays answer ping. Fortnite uses Epic's ping hosts from the config. Valorant, FC 27 and eFootball don't publish servers, so AWS endpoints stand in for them, and the tab says this is a guide, not the game's own servers. Up to 5 servers seen in your watched matches (Phase 3) are tested too.
+- **Steam list offline:** the last downloaded list is cached (steam-sdr-730.json) and used when Steam can't be reached, with its date shown.
+- **Area of a Valve relay:** taken from the country in its name first, then from coordinates, because some of Valve's "Datapacket" entries have latitude and longitude swapped (for example, Datapacket Frankfurt is listed at 50.11, 8.68 in the wrong order).
+- **Europe and the Middle East first:** by default only EU and ME regions are tested (faster). A switch adds every other continent.
+- **Measurement:** the first address of a region that answers gets 10 pings, 300 ms apart, with 8 regions tested at a time (about 10 to 30 seconds). Hosts that ignore ICMP use TCP connect time on the configured port (shown as "TCP").
+- **Score = median + 2 x jitter + 10 per 1% lost.** Lower is better. Jitter and loss hurt more in games than a few extra milliseconds. Regions within 5 points of the best are named as "about as good".
+- **Allowed while a game runs:** 10 pings per region is a tiny amount of traffic. It isn't a speed or bufferbloat test, so hard rule 9 doesn't block it.
+- **Remembered per time of day:** every test is saved in regions-history.json (200 per game). The tab shows, for morning, afternoon, evening and night, which region won most often and its usual ping.
+- **Config version 2:** adds `steamSdrUrl`. As designed, an older user file is backed up to network-config.v1.bak.json and replaced.
+- **Live result on this PC (2026-11-12, afternoon):** Madrid 39 ms is best, then Datapacket London 48 ms and Paris 51 ms. Dubai is 221 ms.
+- **Selftest:** the Regions tab runs a real test (pings only) so the screenshots show results. A second pass now re-opens every tab. It found a Phase 2 crash, where re-opening the Bandwidth Guard tab re-parented a kept element, and that crash is fixed.

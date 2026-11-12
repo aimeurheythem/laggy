@@ -2,7 +2,7 @@
   // Laggy network optimizer settings. Edit freely; Laggy reads this file when it starts.
   // "verified": true means the value was confirmed live (2026-11-12) or from the publisher.
   // "verified": false means it could not be confirmed and may be wrong: check it before relying on it.
-  "version": 1,
+  "version": 2,
 
   "games": [
     {
@@ -63,6 +63,8 @@
   },
 
   "geoIp": { "url": "https://ipinfo.io/{0}/json", "verified": true, "source": "Answered without a key" },
+  // Valve's public relay list (no key). Checked 2026-11-12: 53 relay sites, relays answer ping.
+  "steamSdrUrl": "https://api.steampowered.com/ISteamApps/GetSDRConfig/v1/?appid={0}",
 
   // Apps the Bandwidth Guard never limits. Your games are never limited either.
   "neverLimit": [

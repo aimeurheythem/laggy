@@ -146,6 +146,7 @@ internal sealed class GuardTab : NetTab
                 ? "About 40 seconds, no game open. Uploads test data with and without a limit and measures the real upload speed and ping, so you see what the Guard does on your line."
                 : $"Last run {r.Taken:ddd d MMM, HH:mm}." + (r.Error != null ? " " + r.Error : "");
         _checkStatus.Foreground = r?.Error != null && _checkRun == null ? Theme.Critical : Theme.Sub;
+        (_checkStatus.Parent as Panel)?.Children.Remove(_checkStatus); // kept across rebuilds
         var rows = new List<UIElement> { Ui.Row(Ui.Stack(Ui.Title("Guard check"), _checkStatus), run, "") };
 
         if (r is { FreeMbps: > 0 })

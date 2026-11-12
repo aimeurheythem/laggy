@@ -15,6 +15,8 @@ internal abstract class NetTab
     protected abstract FrameworkElement Build();
     public virtual void Shown() { }
     public virtual void Hidden() { }
+    /// <summary>Selftest only: run a read-only action (pings, lookups) so the screenshots show results. False = nothing to run.</summary>
+    public virtual Task<bool> SelfTestAsync() => Task.FromResult(false);
 }
 
 /// <summary>Table rows and measurement text for the network tabs, in the same grouped-row language as the rest of Laggy.</summary>
