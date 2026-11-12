@@ -1,0 +1,79 @@
+# Network optimizer: decisions
+
+What was chosen and why, one or two lines each. Newest decisions are added at the end of each section.
+
+## From the owner (2026-11-12)
+
+1. **Data folder:** `%ProgramData%\Laggy\Network`, next to the existing `backup.json` and `log.txt`, so one folder holds all undo data.
+2. **Admin:** Laggy keeps running as administrator. Each feature still says in its own text why it needs admin rights.
+3. **Reuse:** `TweakEngine`, `backup.json`, the Backup & Restore page, `Hub.SafetyNet`, tray notifications and the existing network tweaks in `Core/Catalog.cs` are reused, not rebuilt.
+4. **Structure:** one sidebar page, "Network Optimizer", with six tabs: Diagnose, Bandwidth Guard, Live, Regions, DNS, Reports.
+5. **Language and style:** English, same layout language as the rest of Laggy (`Ui.Group`/`Ui.Row`, Windows 11 look).
+6. **CLAUDE.md** records the project rules and the hard rules.
+7. **Never-limit list** in Bandwidth Guard, editable. Defaults: the game, Discord and other voice chat, OBS. Heavy upload from one of them during a match shows a warning but is never throttled.
+8. **QoS scope is tested first**, then the approach that works is used (one policy per app if needed). See "Bandwidth Guard" below.
+
+## Platform and structure
+
+- **Code lives in `Network/`**, one folder per feature (Diagnostics, Guard, Monitor, Regions, Dns, Reports), each a service behind an interface, wired in `Network/Net.cs`. UI is `UI/Pages/NetworkPage.cs` plus one file per tab in `UI/Net/`, built with the existing `Ui` helpers.
+- **Config:** `Network/Config/network-config.json` is embedded in Laggy.exe and copied to `%ProgramData%\Laggy\Network\network-config.json` on first run. The user edits that copy. When a newer Laggy ships a higher config `version`, the old file is kept as `network-config.v<old>.bak.json` and the new one is written (merging edited JSON automatically is error-prone; the backup keeps the edits).
+- **Every config entry has `verified`** (true only when it was confirmed live on 2026-11-12 or from the publisher) and a `source` note.
+- **Unit tests** in `Laggy.Tests` (xUnit), which references Laggy.csproj. `LAGGY_DATA_DIR` overrides the data folder so tests never touch the real `backup.json`.
+- **`--nettest <out> [diag|full|regions|dns]`** runs the measurements without the UI, read-only, in the temporary self-test data folder. It exists so the measurements can be proven from an unelevated shell.
+- **New packages:** `DnsClient` (DNS benchmark and the ASN lookup), `Microsoft.Diagnostics.Tracing.TraceEvent` (per-app traffic via ETW). Both are widely used; TraceEvent is Microsoft's own.
+
+## Diagnostics (Phase 1)
+
+- **Ping** uses `System.Net.NetworkInformation.Ping` (ICMP, no admin) on a dedicated thread, timed with `Stopwatch` for sub-millisecond results. When a target never answers ICMP, Laggy times a TCP connect to port 443 (port 80 for the router) instead and labels the row "TCP".
+- **Jitter** is the mean absolute difference between consecutive replies (RFC 3550 style). p95 uses linear interpolation.
+- **Route test** sends TTL-limited pings, 10 rounds per hop (MTR style). Loss or delay at a middle hop only counts if it continues to every later hop, because routers often rate-limit their own replies.
+- **ISP boundary** comes from the AS number of each public hop, looked up through Team Cymru's DNS service (`origin.asn.cymru.com`, verified live). The first public hop's AS number is the ISP. If the lookup fails, the first three public hops count as the ISP.
+- **Verdict** says where trouble starts: your PC or local network (router hop bad), the router or line to the ISP (first public hop), the ISP (inside the ISP's AS number), or beyond (outside it).
+- **Speed and bufferbloat** use Cloudflare's public test (`speed.cloudflare.com/__down` and `/__up`, verified live): 4 parallel streams, about 8 s each way, pinging 1.1.1.1 five times per second throughout.
+- **Bufferbloat grade** uses the rise of the 95th-percentile ping under load over the idle median: A+ under 5 ms, A under 30, B under 60, C under 200, D under 400, F above. This is stricter than sites that grade the average, because spikes are what you feel in a match. The upload result is shown first when it's the worse one.
+- **Snapshots** are JSON files in `Network\snapshots`, tagged with date, hour and time of day (morning, afternoon, evening, night). The first full check becomes the Baseline; you can pick another.
+- **Heavy tests never run while a game is running** (checked before and during the test).
+
+## Bandwidth Guard (Phase 2)
+
+- **Game detection** reads process names from `Process.GetProcesses()` every 3 seconds. No handle is opened to any process (no `MainModule`, no `GetProcessById`). Games come from the config plus the exes picked in My Games.
+- **Per-app traffic** comes from a real-time ETW session `Laggy_NetMonitor` (kernel TCP/IP and UDP/IP events: process id, size, remote address). Only counters are kept. A leftover `Laggy_NetMonitor` session from a crash is stopped at start.
+- **QoS throttle scope:** Microsoft documents that a throttle rate limits the *aggregate* traffic matching a policy, and that a policy naming an application wins over one that matches all applications. Laggy can't rely on documentation alone (hard rule 7), so the first time the Guard turns on it runs a 20-second "Guard check" with no game running: it creates a temporary capped policy, uploads with 4 parallel `curl.exe` streams, and measures the adapter's real send rate; then it adds an uncapped policy for `curl.exe` and checks that it escapes the cap. Result: "catch-all" mode (one capped policy for everything, uncapped policies for the game and never-limit apps) when both checks pass; otherwise "per-app" mode (a capped policy for each app that uploads during the match, created as they appear).
+- **Limit:** 75% of the measured upload by default (adjustable 50 to 95%). Without a measurement, Laggy asks for a Full check first.
+- **Policies** are named `Laggy_Guard_*`, created with `New-NetQosPolicy` in the computer's own store, recorded in `Network\guard-active.json` before they are created, and removed when the game exits. On the next launch after a crash, everything in that journal is restored.
+- **DSCP:** when the DSCP tweak already has a `Laggy_DSCP_<game>` policy, the Guard doesn't add a second policy for that game (two equally specific policies would conflict).
+- **Download hogs:** OneDrive is stopped with its own `/shutdown` switch and restarted unelevated through Explorer afterwards. Windows Update downloads are capped with Delivery Optimization's official policy (`DOPercentageMaxBackgroundBandwidth`, `DOPercentageMaxForegroundBandwidth`) and put back afterwards. Steam, Epic, EA app and other launchers have no official pause switch, so Laggy only shows a warning naming the app and where to pause it.
+- **Limits:** traffic from WSL, Docker and virtual machines is forwarded by Windows, not sent by an app, so app policies don't see it. The Guard says so when Hyper-V adapters exist.
+
+## Live monitor (Phase 3)
+
+- **Game server** is the public remote address with the most UDP packets from the game's processes, from ETW. Without ETW there is no server line; the router and ISP lines still work.
+- **GeoIP** from `ipinfo.io` (free, no key, verified live), cached in `Network\geoip-cache.json`. Only the server's address is sent.
+- **Pings** once per second to the router, the first ISP hop and the server. A spike is a reply above the target's 60-second median plus max(15 ms, 3 times its jitter), or a lost reply.
+- **Spike cause**, checked in this order: router spiked too, so your PC or local network; another app on the PC was sending or receiving heavily in the last 2 seconds, so that app is named; the first ISP hop spiked, so the ISP; otherwise the game server or the route to it.
+- **Sessions** are saved in `Network\sessions` when the game exits. The tray tooltip shows the live ping. No overlay.
+
+## Regions (Phase 4)
+
+- **CS2:** relay list from Steam's `ISteamApps/GetSDRConfig/v1/?appid=730` (verified live, 53 locations), pinged by ICMP (Valve relays answer).
+- **Fortnite:** Epic's sub-region ping hosts `ping-<code>.ds.on.epicgames.com` (gb, fr, de, bah, mum, il, va, tok verified to resolve and answer; `ping-me` resolves but doesn't answer ICMP).
+- **Valorant, FC 27, eFootball:** the publishers don't publish server addresses, so Laggy times AWS regional endpoints (`dynamodb.<region>.amazonaws.com`) as an approximation, labelled "approximate". AWS Bahrain (me-south-1) doesn't answer from this network and is marked unverified. Servers actually seen in Live monitor are added per game as "learned".
+- **Score** = median + 2 × jitter + 10 × loss %. EU and Middle East are tested first. Results are kept per hour of day.
+
+## DNS (Phase 5)
+
+- **Benchmark** with DnsClient, cache off. Uncached queries ask for a random name under each game domain (forces a full lookup); cached queries repeat a real name. Ranked by failure rate, then median, then p95.
+- **Apply** is a new reversible tweak `net.dns` (IPv4 and IPv6 server lists on the active adapters, original values saved in `backup.json`, DNS cache flushed). The page says plainly that DNS doesn't change in-game ping.
+
+## Tweaks and profiles (Phases 6 and 7)
+
+- **Existing tweaks are reused** (`power.plan`, `net.nicpower`, `net.interrupts`, `net.throttling`, `input.mmcss`, `net.nagle`, `gaming.gamemode`, `gaming.dvr`, `net.delivery`). The only new one is `net.dscp` (DSCP 46 / EF policies for the games, `Laggy_DSCP_*`).
+- **Impact labels in the Network page** describe effect on network latency, not frame rate: High, Medium, Low or Placebo-risk. Nagle, network throttling, MMCSS and DSCP are Placebo-risk for these UDP games on a home router with no QoS.
+- **Before/after:** a 30-second latency measurement before and after applying. A change counts only when the median moves more than max(1 ms, 5%) or loss changes; worse results show a Revert button.
+- **Profiles** live in the config (one per game plus a generic one). "Optimize for <game>" turns on the Guard for that game and the Low-or-better tweaks, after a confirmation listing each change.
+
+## Reports (Phase 8)
+
+- **Hourly background test** runs inside Laggy (tray) instead of a scheduled task: 20 pings each to the router, 1.1.1.1 and the best region, about 30 seconds of very light traffic, skipped while a game runs. Off by default. Speed tests are never part of it.
+- **Best hours to play** groups those results by hour of day (score as in Regions) and highlights the three best hours.
+- **Export** to JSON or CSV with a save dialog.

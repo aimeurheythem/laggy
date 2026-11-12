@@ -1,0 +1,45 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Laggy is a Windows 10/11 gaming and latency tuner: C#, WPF, .NET 10, x64. The app always runs as administrator (`app.manifest`), and everything it changes in Windows can be undone.
+
+## Commands
+
+```
+dotnet build -c Release                         # app + the DockTap plugin (copied to bin\...\Dock)
+dotnet publish Laggy.csproj -c Release -o <dir> # runnable folder (Laggy.exe + Dock\)
+dotnet test Laggy.Tests                         # unit tests
+dotnet test Laggy.Tests --filter "FullyQualifiedName~StatsTests"   # one test class
+dotnet test Laggy.Tests --filter "Name=Percentile_interpolates"    # one test
+```
+
+Read-only self-test: opens every page, reads every tweak's state, saves page screenshots, changes nothing. It runs without elevation and uses a temporary data folder.
+
+```
+dotnet build -c Debug -p:SelfTest=true -o selftest
+selftest\Laggy.exe --selftest result.txt        # expect "SELFTEST OK" at the end of result.txt
+```
+
+A normal Release build asks for elevation. From an unelevated shell, set `__COMPAT_LAYER=RunAsInvoker` to run it read-only (for example with `--selftest` or `--nettest`).
+
+## Architecture
+
+- **Pages are built in code, not XAML.** Each page derives from `PageBase` (`UI/Pages/PageBase.cs`) and builds its view once in `Build()` with the helpers in `UI/Ui.cs` (`Heading`, `Group`, `Row`, `Switch`, `LabeledSwitch`, `Segmented`, `Btn`, `AsyncBtn`, `Note`) and the colours and fonts in `UI/Theme.cs`. `MainWindow.xaml.cs` registers pages in the sidebar with `Add(glyph, title, factory)`. `Shown()` and `Hidden()` start and stop page timers.
+- **Tweaks.** A `Tweak` (`Core/Tweak.cs`) is a list of `IChange` (`Core/Changes.cs`, `Core/CustomChanges.cs`) with `IsApplied`, `Capture`, `Apply` and `Restore`. `Core/Catalog.cs` lists every tweak. `TweakEngine` captures the old values into `backup.json` before the first apply and restores them on undo. `UI/Hub.cs` wraps tweaks in view models, creates a restore point before the first change of a session (`Hub.SafetyNet`), and runs presets and Undo all. New reversible settings should be new `IChange` types inside this system, not a separate backup.
+- **Data** lives in `%ProgramData%\Laggy` (`AppPaths.Data` in `Core/Shell.cs`): `backup.json`, `settings.json` (`AppSettings`), `log.txt` (`Log.Write`), `dock.json`, and `Network\` for the network optimizer. Self-test and `--nettest` use a temporary folder instead.
+- **Read-only mode.** `TweakEngine.ReadOnly` is true when not elevated or in self-test. Code that changes Windows must check it.
+- **Startup modes** are parsed in `App.xaml.cs` before the single-instance mutex: `--selftest`, `--scantest`, `--nettest`, `--dock-load`, `--docktest`. `--tray` starts hidden in the tray.
+- **DockTap** (`DockTap/`) is a separate project that runs inside explorer.exe through the XAML diagnostics API. `Laggy.csproj` excludes it from compilation, builds it in the `BuildDockTap` target and copies it to `Dock\`. Only `DockTap/DockSettings.cs` is shared by both projects.
+- **Network optimizer** (`Network/`, page `UI/Pages/NetworkPage.cs`): diagnostics, Bandwidth Guard, live match monitor, region finder, DNS benchmark, reports. Game process names, endpoints, regions and DNS servers come from `Network/Config/network-config.json` (copied to the data folder, user-editable). Each entry carries a `verified` flag. Decisions made while building it are in `DECISIONS.md`.
+
+## Hard rules (network optimizer and anything game-related)
+
+1. **Anti-cheat safety.** Never inject into, hook, read memory of or open handles to a game process. Never modify game files. Never install drivers or packet interception (no WinDivert, no NDIS filters). Never delay, drop, duplicate or alter game packets. Only system-level, external means: Windows settings, registry, netsh/PowerShell, policy-based QoS, ETW, ping/DNS/route tests. Identify processes by name from `Process.GetProcesses()` snapshots. Never call `Process.GetProcessById`, `.MainModule`, `.Handle` or `OpenProcess` on a game.
+2. **Honesty.** Every number shown comes from a real measurement. If something doesn't measurably help, say so. Impact labels: High, Medium, Low, Placebo-risk.
+3. **Reversible.** Save the original value before any change (through `TweakEngine`/`backup.json`, or the Guard journal for temporary session state). Offer Revert per item and Revert all. If Laggy closes or crashes while Game Mode (Bandwidth Guard) is active, restore everything on the next launch.
+4. **Clean footprint.** QoS policies, scheduled tasks and ETW sessions that Laggy creates are named with the `Laggy_` prefix and are tracked, so Revert all removes them.
+5. **Admin.** Laggy always runs as administrator. Each feature still explains why it needs admin rights.
+6. **Unverified data.** Never hardcode unverified endpoints or process names. Put them in the JSON config and mark `"verified": false` when they can't be confirmed.
+7. **Don't break Laggy.** Don't change or remove existing features. After each change: build, unit tests, `--selftest`.
+8. **Stay light.** While a game runs: under about 1-2% CPU on average, no speed or bufferbloat tests, about one ping per second per target at most.
