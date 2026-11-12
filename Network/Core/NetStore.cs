@@ -103,6 +103,8 @@ public sealed class NetSettings
     /// <summary>Optimize tab: the game picked, and what the last "Optimize for" changed (null after Undo).</summary>
     public string? ProfileGame { get; set; }
     public ProfileState? Profile { get; set; }
+    /// <summary>What the last one-click Boost changed (null after Undo).</summary>
+    public BoostState? Boost { get; set; }
     /// <summary>Reports tab: a short ping test every hour while Laggy runs (never during a game).</summary>
     public bool HourlyEnabled { get; set; }
     public bool GuardPauseOneDrive { get; set; } = true;

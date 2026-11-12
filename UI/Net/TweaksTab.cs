@@ -343,7 +343,7 @@ internal sealed class TweaksTab : NetTab
     }
 
     /// <summary>20 pings each to the router and the internet target, 250 ms apart, at the same time (about 5 seconds).</summary>
-    private static async Task<LatencySample> MeasureAsync()
+    internal static async Task<LatencySample> MeasureAsync()
     {
         var adapter = NetServices.Adapters.Read();
         var cfg = NetServices.Config;
@@ -356,7 +356,7 @@ internal sealed class TweaksTab : NetTab
     }
 
     /// <summary>Adapter changes restart the link: wait until the router answers again (up to 30 s), then 3 more seconds.</summary>
-    private static async Task SettleAsync(bool linkRestarts)
+    internal static async Task SettleAsync(bool linkRestarts)
     {
         if (!linkRestarts)
         {

@@ -21,7 +21,7 @@ internal sealed class FpsOverlay : Window
     private static Brush Frozen(Brush b) { b.Freeze(); return b; }
     private readonly FpsMonitor _monitor = new();
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(500) };
-    private readonly TextBlock _fps, _unit;
+    private readonly TextBlock _fps, _unit, _note;
     private readonly StackPanel _card;
     private long _lastLog;
 
@@ -71,16 +71,20 @@ internal sealed class FpsOverlay : Window
         // Just the number, no box: a soft shadow keeps it readable over bright and dark scenes alike.
         _fps = new TextBlock { FontFamily = Theme.Display, FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Steady, VerticalAlignment = VerticalAlignment.Bottom };
         _unit = new TextBlock { Text = "FPS", FontFamily = Theme.Display, FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromArgb(0xB0, 0xF2, 0xF2, 0xF2)), Margin = new Thickness(3, 0, 0, 3), VerticalAlignment = VerticalAlignment.Bottom };
+        // Shown for a few seconds after a ping spike in a match: whose side the lag is on.
+        _note = new TextBlock { FontFamily = Theme.Display, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Theme.Caution, HorizontalAlignment = HorizontalAlignment.Right, Visibility = Visibility.Collapsed };
+        var number = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        number.Children.Add(_fps);
+        number.Children.Add(_unit);
         _card = new StackPanel
         {
-            Orientation = Orientation.Horizontal,
             Opacity = 0.9,
             Margin = new Thickness(4),
             Visibility = Visibility.Collapsed,
             Effect = new DropShadowEffect { Color = Colors.Black, ShadowDepth = 1, Direction = 270, BlurRadius = 4, Opacity = 0.8 },
         };
-        _card.Children.Add(_fps);
-        _card.Children.Add(_unit);
+        _card.Children.Add(number);
+        _card.Children.Add(_note);
         Content = _card;
 
         _tick.Tick += (_, _) => Update();
@@ -109,6 +113,9 @@ internal sealed class FpsOverlay : Window
         // White while frames are even; color only speaks up for stutter (amber some, red heavy).
         double steady = r.Low1Fps / Math.Max(1, r.Fps);
         _fps.Foreground = steady >= 0.8 ? Steady : steady >= 0.5 ? Theme.Caution : Theme.Critical;
+        var note = Net.BoostRules.LagNote(Net.NetServices.Live.Spikes.LastOrDefault(), DateTime.Now);
+        _note.Text = note ?? "";
+        _note.Visibility = note == null ? Visibility.Collapsed : Visibility.Visible;
         _card.Visibility = Visibility.Visible;
         StayOnTop();
         if (Environment.TickCount64 - _lastLog > 30_000)

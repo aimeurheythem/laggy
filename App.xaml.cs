@@ -257,6 +257,7 @@ public partial class App : Application
                         await Task.Delay(500);
                         Snapshot(w, Path.Combine(shots, $"{i:00}-{s}.png"));
                     }
+                    NetworkPage.Instance?.OpenAdvanced();
                     for (int tab = 1; tab < (NetworkPage.Instance?.TabCount ?? 0); tab++)
                     {
                         w.ScrollToTop();

@@ -13,6 +13,8 @@ internal sealed class RingGauge : FrameworkElement
     private readonly Typeface _label = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
     public string Caption { get; set; } = "";
+    /// <summary>Shown in the middle instead of the percentage (the network grade letter), when set.</summary>
+    public string? Text { get; set { field = value; InvalidateVisual(); } }
 
     public RingGauge()
     {
@@ -53,7 +55,7 @@ internal sealed class RingGauge : FrameworkElement
         }
 
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        var number = new FormattedText($"{_value:0}%", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, _number, size * 0.22, Theme.Fg, dpi);
+        var number = new FormattedText(Text ?? $"{_value:0}%", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, _number, size * 0.22, Theme.Fg, dpi);
         var caption = new FormattedText(Caption, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, _label, 11.5, Theme.Dim, dpi);
         double top = center.Y - (number.Height + caption.Height) / 2;
         dc.DrawText(number, new Point(center.X - number.Width / 2, top));
