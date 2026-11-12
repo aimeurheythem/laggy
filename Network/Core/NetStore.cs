@@ -24,17 +24,20 @@ internal static class NetPaths
     /// </summary>
     public static int DeleteMeasurements()
     {
-        var files = new[] { Snapshots, Sessions, Probes }.SelectMany(d => Directory.EnumerateFiles(d, "*.json"))
-            .Append(RegionHistory.FilePath)
-            .Append(TweakTrials.FilePath)
-            .Where(File.Exists).ToList();
         int n = 0;
-        foreach (var f in files)
+        foreach (var f in MeasurementFiles())
             try { File.Delete(f); n++; }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Write("Couldn't delete " + f + ": " + ex.Message); }
         Log.Write($"Network measurements deleted ({n} files)");
         return n;
     }
+
+    /// <summary>The files Delete measurements removes.</summary>
+    internal static List<string> MeasurementFiles() =>
+        new[] { Snapshots, Sessions, Probes }.SelectMany(d => Directory.EnumerateFiles(d, "*.json"))
+            .Append(RegionHistory.FilePath)
+            .Append(TweakTrials.FilePath)
+            .Where(File.Exists).ToList();
 }
 
 /// <summary>JSON with readable names, comments allowed, and NaN for "no reply" kept as-is.</summary>

@@ -40,4 +40,12 @@ public class GameDetectorTests
     [Fact]
     public void Nothing_running_is_null() =>
         Assert.Null(GameDetector.Match(Running("explorer", "chrome"), Games, []));
+
+    [Fact]
+    public void Process_table_lists_this_process_and_caches_it()
+    {
+        var names = ProcessTable.Names();
+        Assert.Contains(Environment.ProcessId, names.Keys);
+        Assert.Same(names, ProcessTable.Names());
+    }
 }

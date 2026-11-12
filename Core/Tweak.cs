@@ -187,7 +187,11 @@ public sealed class AppSettings
     public bool SmartBoost { get; set; }
     public int CleanBelowMb { get; set; } = 1024;
     public bool RestorePointFirst { get; set; } = true;
+    /// <summary>FPS counter in the top-right corner while Laggy runs.</summary>
+    public bool FpsOverlay { get; set; } = true;
     public List<string> Games { get; set; } = [];
+    /// <summary>Games the user removed from My Games: the automatic game scan never adds them back.</summary>
+    public List<string> GamesRemoved { get; set; } = [];
 
     private static string FilePath => Path.Combine(AppPaths.Data, "settings.json");
     public static AppSettings Current { get; } = Load();

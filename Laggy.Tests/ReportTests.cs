@@ -105,21 +105,20 @@ public class ReportTests
     [Fact]
     public void DeleteMeasurementsKeepsSettingsConfigAndGuardJournal()
     {
-        var keep = new[] { Path.Combine(NetPaths.Root, "settings.json"), GuardJournal.FilePath, GuardCheckResult.FilePath };
-        var gone = new[] { Path.Combine(NetPaths.Probes, "probes.json"), Path.Combine(NetPaths.Sessions, "x.json"), Path.Combine(NetPaths.Snapshots, "y.json"), TweakTrials.FilePath, RegionHistory.FilePath };
-        var existed = keep.Where(File.Exists).ToDictionary(f => f, File.ReadAllText);
+        // Only the file list is checked: other tests use the same data folder at the same time.
+        var id = Guid.NewGuid().ToString("N");
+        var mine = new[] { Path.Combine(NetPaths.Sessions, id + ".json"), Path.Combine(NetPaths.Snapshots, id + ".json"), Path.Combine(NetPaths.Probes, id + ".json") };
         try
         {
-            foreach (var f in keep.Concat(gone)) File.WriteAllText(f, "{}");
-            NetPaths.DeleteMeasurements();
-            Assert.All(keep, f => Assert.True(File.Exists(f), f));
-            Assert.All(gone, f => Assert.False(File.Exists(f), f));
+            foreach (var f in mine) File.WriteAllText(f, "{}");
+            var list = NetPaths.MeasurementFiles();
+            Assert.All(mine, f => Assert.Contains(f, list));
+            foreach (var keep in new[] { Path.Combine(NetPaths.Root, "settings.json"), GuardJournal.FilePath, GuardCheckResult.FilePath, NetConfigStore.FilePath })
+                Assert.DoesNotContain(keep, list);
         }
         finally
         {
-            foreach (var f in keep)
-                if (existed.TryGetValue(f, out var text)) File.WriteAllText(f, text);
-                else File.Delete(f);
+            foreach (var f in mine) File.Delete(f);
         }
     }
 }

@@ -39,6 +39,20 @@ public sealed class BoosterPage : PageBase
             Ui.Row("Timer right now", null, _timerNow, "")));
         root.Children.Add(Ui.Note("Windows 10 (version 2004 and later) and 11 give each program the timer it asks for, and most games ask for 1 ms themselves. On Windows 11, also turn on \"Global timer resolution\" in Input & Latency so every program gets 0.5 ms."));
 
+        // FPS counter
+        root.Children.Add(Ui.Heading("FPS counter"));
+        var fps = Ui.Switch(S.FpsOverlay, on =>
+        {
+            S.FpsOverlay = on;
+            S.Save();
+            FpsOverlay.Apply();
+        });
+        fps.IsEnabled = !TweakEngine.ReadOnly;
+        root.Children.Add(Ui.Group(
+            Ui.Row("Show FPS in the top-right corner",
+                "While Laggy runs, a small counter shows the game's frames per second, the time per frame and the 1% low (the slowest frames: a low number means stutter). It is measured by Windows' own event tracing, like PresentMon: nothing is injected into the game. DirectX games only; hidden in exclusive fullscreen. Needs administrator rights.",
+                Ui.LabeledSwitch(fps), "")));
+
         // Memory
         root.Children.Add(Ui.Heading("Memory"));
         _free = Ui.Display("", 22);

@@ -106,6 +106,19 @@ public partial class App : Application
         _ = Task.Run(Net.NetServices.Guard.StartAsync); // leftover check runs PowerShell: keep it off the UI thread
         Net.NetServices.Live.Apply();
         Net.NetServices.Hourly.Apply();
+        FpsOverlay.Apply();
+        // Installed games go into My Games by themselves (list only; their boosts stay off until turned on).
+        // The disk scan runs in the background; the settings change happens on the UI thread, like every other edit.
+        Task.Run(GameScanner.Scan).ContinueWith(t =>
+        {
+            try
+            {
+                if (GameScanner.AddNew(t.Result).Count == 0) return;
+                Booster.Apply();
+                GamesPage.Current?.Refresh();
+            }
+            catch (Exception ex) { Log.Write("Game scan: " + ex.Message); }
+        }, TaskScheduler.FromCurrentSynchronizationContext());
         if (!e.Args.Contains("--tray")) ShowMain();
     }
 
@@ -151,6 +164,7 @@ public partial class App : Application
         Booster.Stop();
         Net.NetServices.Live.Stop();
         Net.NetServices.Hourly.Stop();
+        FpsOverlay.Shutdown();
         Net.NetServices.Guard.Stop();
         Net.NetServices.Traffic.Dispose();
         _tray?.Dispose();

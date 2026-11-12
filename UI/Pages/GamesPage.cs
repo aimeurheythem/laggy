@@ -17,15 +17,39 @@ public sealed class GamesPage : PageBase
     public override string Title => "My Games";
     public override string Subtitle => "Boosts Windows applies by itself every time a game starts, even when Laggy is closed.";
 
+    /// <summary>The open page, so the startup game scan can show what it added.</summary>
+    public static GamesPage? Current { get; private set; }
+
     protected override FrameworkElement Build()
     {
+        Current = this;
         Rebuild();
         return _list;
     }
 
+    public void Refresh() => Rebuild();
+
     protected override IEnumerable<UIElement> Actions()
     {
+        yield return Ui.AsyncBtn("Find my games", FindAsync);
         yield return Ui.Btn("Add a game", Add, "BtnPrimary");
+    }
+
+    /// <summary>Scans Steam, Epic, GOG, EA, Ubisoft and Riot for installed games and adds the new ones.</summary>
+    private async Task FindAsync()
+    {
+        var found = await Task.Run(GameScanner.Scan);
+        // An explicit search brings back games removed earlier too.
+        S.GamesRemoved = [];
+        S.Save();
+        var added = GameScanner.AddNew(found);
+        Booster.Apply();
+        Rebuild();
+        var list = added.Count == 0
+            ? $"Laggy found {found.Count} installed game(s), all already in My Games."
+            : string.Join("\n", added.Select(g => $"\u2022  {g.Name} ({g.Store})"));
+        Dialog.Info(added.Count == 0 ? "No new games" : $"Added {added.Count} game(s)",
+            list + "\n\nLaggy looks in Steam, Epic, GOG, EA, Ubisoft and Riot. For a game from somewhere else, use Add a game.");
     }
 
     private void Add()
@@ -47,6 +71,7 @@ public sealed class GamesPage : PageBase
         if (!S.Games.Contains(path, StringComparer.OrdinalIgnoreCase))
         {
             S.Games = [.. S.Games, path];
+            S.GamesRemoved = S.GamesRemoved.Where(g => !g.Equals(path, StringComparison.OrdinalIgnoreCase)).ToList();
             S.Save();
             Booster.Apply();
             Log.Write("Game added: " + path);
@@ -62,7 +87,7 @@ public sealed class GamesPage : PageBase
             var add = Ui.Btn("Add a game", Add, "BtnPrimary");
             add.Margin = new Thickness(0);
             _list.Children.Add(Ui.Group(Ui.Row("No games added yet",
-                "Pick a game's .exe or desktop shortcut. You can then give it high priority, the fast graphics card, real fullscreen and fewer antivirus scans.",
+                "Laggy finds games from Steam, Epic, GOG, EA, Ubisoft and Riot by itself (Find my games). For others, pick the game's .exe. You can then give each one high priority, the fast graphics card, real fullscreen and fewer antivirus scans.",
                 add, "")));
             return;
         }
@@ -85,6 +110,7 @@ public sealed class GamesPage : PageBase
                     try { if (o.IsOn(exe)) o.Set(exe, false); } catch { }
             });
             S.Games = S.Games.Where(g => !g.Equals(exe, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (!S.GamesRemoved.Contains(exe, StringComparer.OrdinalIgnoreCase)) S.GamesRemoved = [.. S.GamesRemoved, exe];
             S.Save();
             Booster.Apply();
             Log.Write("Game removed: " + exe);

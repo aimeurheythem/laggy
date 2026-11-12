@@ -10,7 +10,7 @@ internal static class ProcessTable
 {
     private static readonly object Gate = new();
     private static IReadOnlyDictionary<int, string> _last = new Dictionary<int, string>();
-    private static long _lastAt = long.MinValue;
+    private static long _lastAt; // 0 = never read (TickCount64 minus long.MinValue would overflow)
     /// <summary>The Guard, Live and the game check all ask every 2 to 3 seconds; one snapshot serves them all.</summary>
     private const int MaxAgeMs = 1500;
 
@@ -18,7 +18,7 @@ internal static class ProcessTable
     {
         lock (Gate)
         {
-            if (Environment.TickCount64 - _lastAt < MaxAgeMs) return _last;
+            if (_lastAt != 0 && Environment.TickCount64 - _lastAt < MaxAgeMs) return _last;
             var processes = Process.GetProcesses();
             try
             {
