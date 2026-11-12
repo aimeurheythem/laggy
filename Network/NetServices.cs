@@ -20,6 +20,7 @@ internal static class NetServices
     public static readonly IRegionCatalog Regions = new RegionCatalog(() => Config);
     public static RegionTester RegionTester() => new(Pinger);
     public static DnsBenchmark DnsBenchmark() => new(new DnsClientQuery());
+    public static readonly HourlyProbes Hourly = new(Games, Pinger, Adapters, () => Config);
     public static readonly LiveMonitor Live = new(Games, Pinger, Traffic, Adapters, Geo, () => Config);
 
     public static GuardCheck GuardCheck() => new(Qos, Pinger, Adapters, Config);

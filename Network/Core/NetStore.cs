@@ -81,6 +81,8 @@ public sealed class NetSettings
     /// <summary>Optimize tab: the game picked, and what the last "Optimize for" changed (null after Undo).</summary>
     public string? ProfileGame { get; set; }
     public ProfileState? Profile { get; set; }
+    /// <summary>Reports tab: a short ping test every hour while Laggy runs (never during a game).</summary>
+    public bool HourlyEnabled { get; set; }
     public bool GuardPauseOneDrive { get; set; } = true;
     public bool GuardCapWindowsUpdate { get; set; } = true;
     /// <summary>Exes the user added to the never-limit list, and defaults they took off it.</summary>
