@@ -120,7 +120,7 @@ public sealed class GuardService(IGameDetector games, IQosStore qos, ITrafficMon
         _journal.Game = game.Name;
 
         var free = GuardPlan.FreeExes(game, NeverLimit());
-        var policies = GuardPlan.Start(_mode, _limitBps, free, _store, ExistingDscpExes());
+        var policies = GuardPlan.Start(_mode, _limitBps, free, _store, await ExistingDscpExesAsync().ConfigureAwait(false));
         _journal.Policies.AddRange(policies.Select(p => new GuardJournal.PolicyRef(p.Name, p.Store)));
         _journal.Save();
         var error = await qos.CreateAsync(policies).ConfigureAwait(false);
@@ -146,8 +146,15 @@ public sealed class GuardService(IGameDetector games, IQosStore qos, ITrafficMon
             error ?? $"{game.Name} started. Other apps share {limitMbps:0.#} Mbps of upload" + (hogs.Count > 0 ? "; " + string.Join(", ", hogs).ToLowerInvariant() : "") + ".");
     }
 
-    /// <summary>The DSCP tweak's per-game policies already single the game out; a second policy for it would conflict.</summary>
-    private static HashSet<string> ExistingDscpExes() => new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// Exes the DSCP tweak already has a policy for. That policy matches the app, so it already wins over the catch-all
+    /// limit; a second Laggy_Guard_Free_ policy with the same condition would conflict.
+    /// </summary>
+    private async Task<HashSet<string>> ExistingDscpExesAsync()
+    {
+        var list = await qos.ListAsync(DscpChange.Prefix).ConfigureAwait(false);
+        return list.Select(p => p.Name[DscpChange.Prefix.Length..]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
 
     /// <summary>Every 3 seconds during a match: the live list, warnings, and (per-app mode) caps for new uploaders.</summary>
     private void Watch()

@@ -6,9 +6,10 @@ namespace Laggy.Net;
 
 /// <summary>
 /// A Windows QoS policy. <see cref="App"/> null matches every app (TCP and UDP). The throttle limits the total upload
-/// of everything the policy matches. Windows only applies QoS to traffic leaving the PC.
+/// of everything the policy matches (0 = no throttle). <see cref="Dscp"/> marks outgoing packets with that DSCP value.
+/// Windows only applies QoS to traffic leaving the PC.
 /// </summary>
-public sealed record QosPolicy(string Name, string? App, ulong ThrottleBps, string Store);
+public sealed record QosPolicy(string Name, string? App, ulong ThrottleBps, string Store, int? Dscp = null);
 
 /// <summary>Creates and removes QoS policies. Every name starts with "Laggy_" (hard rule 4).</summary>
 public interface IQosStore
@@ -49,11 +50,14 @@ public sealed partial class PowerShellQosStore : IQosStore
             script.Append($"Remove-NetQosPolicy -Name '{Safe(p.Name)}' -PolicyStore {store} -Confirm:$false -ErrorAction SilentlyContinue\n");
             script.Append($"New-NetQosPolicy -Name '{Safe(p.Name)}' -PolicyStore {store} ");
             script.Append(p.App != null ? $"-AppPathNameMatchCondition '{Safe(p.App)}' " : "-IPProtocolMatchCondition Both ");
-            script.Append($"-ThrottleRateActionBitsPerSecond {p.ThrottleBps} -Confirm:$false | Out-Null\n");
+            if (p.ThrottleBps > 0) script.Append($"-ThrottleRateActionBitsPerSecond {p.ThrottleBps} ");
+            if (p.Dscp is { } dscp) script.Append($"-DSCPAction {dscp} -NetworkProfile All ");
+            script.Append("-Confirm:$false | Out-Null\n");
         }
         var (code, output) = await RunAsync(script.ToString());
         foreach (var p in policies)
-            Log.Write($"QoS policy {(code == 0 ? "created" : "failed")}: {p.Name} ({p.App ?? "all apps"}, {(p.ThrottleBps >= Unlimited ? "no limit" : $"{p.ThrottleBps / 1e6:0.#} Mbps")}, {p.Store})");
+            Log.Write($"QoS policy {(code == 0 ? "created" : "failed")}: {p.Name} ({p.App ?? "all apps"}, " +
+                      (p.Dscp is { } d ? $"DSCP {d}" : p.ThrottleBps == 0 || p.ThrottleBps >= Unlimited ? "no limit" : $"{p.ThrottleBps / 1e6:0.#} Mbps") + $", {p.Store})");
         return code == 0 ? null : "Windows refused the QoS policy: " + FirstLine(output);
     }
 

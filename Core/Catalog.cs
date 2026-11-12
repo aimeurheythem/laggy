@@ -300,6 +300,17 @@ internal static class Catalog
         },
         new()
         {
+            Id = "net.dscp", Category = Category.Network, Level = Level.Situational, Impact = Impact.None,
+            Title = "Mark game packets as urgent (DSCP 46)",
+            Description = "Windows tags the outgoing packets of CS2, Valorant, Fortnite, FC and eFootball with DSCP 46 (Expedited Forwarding) through QoS policies named Laggy_DSCP_. It only helps if your router or ISP honours the tag; most home routers and ISPs ignore or erase it. Nothing inside the game is touched.",
+            Changes =
+            [
+                M(@"SYSTEM\CurrentControlSet\Services\Tcpip\QoS", "Do not use NLA", "1", null),
+                new Net.DscpChange(() => Net.NetServices.Qos, () => Net.NetServices.Config.Games.SelectMany(g => g.Exes)),
+            ],
+        },
+        new()
+        {
             Id = "net.delivery", Category = Category.Network, Impact = Impact.Low,
             Title = "No uploading updates to other PCs",
             Description = "Windows stops using your upload bandwidth to send updates to strangers' PCs over the internet (Delivery Optimization).",

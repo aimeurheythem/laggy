@@ -154,6 +154,20 @@ public class GuardServiceTests
     }
 
     [Fact]
+    public async Task A_game_with_a_DSCP_policy_gets_no_second_free_policy()
+    {
+        var (guard, qos, games, _) = Make(GuardMode.CatchAll);
+        qos.Live.Add((DscpChange.PolicyName("cs2.exe"), PowerShellQosStore.Saved));
+        games.Running = Cs2;
+        await guard.TickAsync();
+        Assert.Contains(qos.Created, p => p.Name == GuardPlan.AllName);
+        Assert.DoesNotContain(qos.Created, p => p.App == "cs2.exe");
+        games.Running = null;
+        await guard.TickAsync();
+        Assert.Contains(qos.Live, p => p.Name == DscpChange.PolicyName("cs2.exe")); // the Guard never removes the tweak's policy
+    }
+
+    [Fact]
     public async Task Per_app_mode_caps_a_heavy_uploader_but_never_the_game_or_voice_chat()
     {
         var (guard, qos, games, traffic) = Make(GuardMode.PerApp);
