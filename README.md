@@ -15,6 +15,7 @@ A standalone Windows 10/11 gaming and latency tuner (C#, WPF, .NET 10). It is se
 - **Startup Apps**: every Run entry and Startup folder item with an on/off switch, using the same StartupApproved flag as Task Manager, and the memory each one uses now.
 - **Processes**: running programs grouped by app with live memory and processor use and End task; Windows' own processes are protected.
 - **Protection** (dashboard): antivirus, firewall, last installed update and last restore point, each with a fix action.
+- **Customization**: a Mac dock theme for Windows 11's own taskbar. Start, the app buttons, the tray icons and the clock move together into one floating dock in the middle of the screen, and icons grow under the pointer while their neighbours make room, like macOS. It is still Explorer's taskbar (pinning, previews, jump lists and the calendar keep working) and it goes back to normal the moment the switch is turned off. Laggy loads a small plugin (`DockTap`) into Explorer through Windows' XAML diagnostics API and puts it back after Explorer restarts.
 - **Look**: Windows 11 style, using your Windows accent colour, with Bahnschrift for headings and numbers. The dashboard shows a live measurement of how late Windows wakes up from a 1 ms sleep.
 - **Undo**: before each change, the previous value is saved to `%ProgramData%\Laggy\backup.json`. Any tweak, a whole page, or everything can be put back exactly. A Windows restore point is created before the first change of each session. Every change is logged in `log.txt`.
 

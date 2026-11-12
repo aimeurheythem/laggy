@@ -51,7 +51,7 @@ internal sealed class Tray : IDisposable
         if (_hinted) return;
         _hinted = true;
         _icon.ShowBalloonTip(4000, "Laggy is still running",
-            "The timer and memory helpers keep working. Right-click the tray icon to exit.", WinForms.ToolTipIcon.Info);
+            "What you turned on keeps working. Right-click the tray icon to exit.", WinForms.ToolTipIcon.Info);
     }
 
     public void Dispose()

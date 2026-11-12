@@ -84,14 +84,7 @@ public sealed class BoosterPage : PageBase
 
         // Background
         root.Children.Add(Ui.Heading("Running in the background"));
-        _startup = Ui.Switch(false, async on =>
-        {
-            _startup.IsEnabled = false;
-            bool ok = await Task.Run(() => StartupTask.Set(on));
-            _startup.IsChecked = await Task.Run(StartupTask.Exists);
-            _startup.IsEnabled = !TweakEngine.ReadOnly;
-            if (!ok) Dialog.Info("Task Scheduler refused the change", "Details are in log.txt (Backup & Restore > Open data folder).");
-        });
+        _startup = Ui.StartupSwitch();
         _startupRow = Ui.Row("Start with Windows, in the tray",
             "Laggy starts hidden when you sign in, so the helpers above are always on, without an administrator prompt each time.",
             Ui.LabeledSwitch(_startup), "");
@@ -101,17 +94,17 @@ public sealed class BoosterPage : PageBase
 
         if (TweakEngine.ReadOnly)
         {
-            _hold.IsEnabled = auto.IsEnabled = _startup.IsEnabled = false;
+            _hold.IsEnabled = auto.IsEnabled = false;
             clean.IsEnabled = false;
         }
         return root;
     }
 
-    public override async void Shown()
+    public override void Shown()
     {
         Update();
         _tick.Start();
-        _startup.IsChecked = await Task.Run(StartupTask.Exists);
+        Ui.RefreshStartupSwitch(_startup);
     }
 
     public override void Hidden() => _tick.Stop();

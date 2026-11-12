@@ -12,7 +12,7 @@
     <ApplicationIcon>Assets\Laggy.ico</ApplicationIcon>
     <!-- The real app always runs as administrator. A self-test build (-p:SelfTest=true) runs unelevated and read-only. -->
     <ApplicationManifest Condition="'$(SelfTest)' != 'true'">app.manifest</ApplicationManifest>
-    <Version>1.5.0</Version>
+    <Version>1.6.0</Version>
     <Product>Laggy</Product>
     <AssemblyTitle>Laggy</AssemblyTitle>
     <Description>Windows 10/11 gaming and latency tuner</Description>
@@ -22,9 +22,34 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- The taskbar plugin is its own project (it runs inside Explorer), built and copied to Dock\ below. -->
+    <Compile Remove="DockTap\**" />
+    <None Remove="DockTap\**" />
+    <!-- dock.json, shared with the plugin. -->
+    <Compile Include="DockTap\DockSettings.cs" Link="Core\DockSettings.cs" />
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
     <Resource Include="Assets\Laggy.ico" />
   </ItemGroup>
+
+  <PropertyGroup>
+    <DockTapProject>$(MSBuildThisFileDirectory)DockTap\DockTap.csproj</DockTapProject>
+    <DockTapOut>$(MSBuildThisFileDirectory)DockTap\bin\$(Configuration)\net10.0-windows10.0.26100.0\win-x64\</DockTapOut>
+  </PropertyGroup>
+
+  <!-- Builds the taskbar plugin and copies it next to Laggy.exe, in Dock\. -->
+  <Target Name="BuildDockTap" AfterTargets="Build" Condition="'$(SelfTest)' != 'true'">
+    <MSBuild Projects="$(DockTapProject)" Targets="Restore" Properties="Configuration=$(Configuration)" />
+    <MSBuild Projects="$(DockTapProject)" Targets="Build" Properties="Configuration=$(Configuration)" />
+    <ItemGroup>
+      <DockTapFiles Include="$(DockTapOut)*.dll;$(DockTapOut)*.json" />
+    </ItemGroup>
+    <Error Condition="'@(DockTapFiles)' == ''" Text="The taskbar plugin build produced no files in $(DockTapOut)." />
+    <Copy SourceFiles="@(DockTapFiles)" DestinationFolder="$(OutDir)Dock" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="PublishDockTap" AfterTargets="Publish" DependsOnTargets="BuildDockTap" Condition="'$(SelfTest)' != 'true'">
+    <Copy SourceFiles="@(DockTapFiles)" DestinationFolder="$(PublishDir)Dock" SkipUnchangedFiles="true" />
+  </Target>
 
 </Project>
