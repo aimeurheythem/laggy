@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Loaded into explorer.exe by Laggy (through Windows' XAML diagnostics API) to restyle the Windows 11 taskbar. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <UseUwp>true</UseUwp>
+    <EnableComHosting>true</EnableComHosting>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants Condition="'$(DockTest)' == 'true'">$(DefineConstants);DOCKTEST</DefineConstants>
+    <RootNamespace>Laggy.Dock</RootNamespace>
+    <AssemblyName>Laggy.DockTap</AssemblyName>
+    <!-- The window classes of explorer are not ours to load into a design surface. -->
+    <EnableDefaultPageItems>false</EnableDefaultPageItems>
+  </PropertyGroup>
+
+</Project>

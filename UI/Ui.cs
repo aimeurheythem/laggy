@@ -143,6 +143,27 @@ internal static class Ui
         return t;
     }
 
+    /// <summary>
+    /// The "Start with Windows, in the tray" switch (one scheduled task, shown on more than one page).
+    /// Call <see cref="RefreshStartupSwitch"/> when the page is shown.
+    /// </summary>
+    public static ToggleButton StartupSwitch()
+    {
+        ToggleButton? t = null;
+        t = Switch(false, async on =>
+        {
+            t!.IsEnabled = false;
+            bool ok = await Task.Run(() => StartupTask.Set(on));
+            t.IsChecked = await Task.Run(StartupTask.Exists);
+            t.IsEnabled = !TweakEngine.ReadOnly;
+            if (!ok) Dialog.Info("Task Scheduler refused the change", "Details are in log.txt (Backup & Restore > Open data folder).");
+        });
+        t.IsEnabled = !TweakEngine.ReadOnly;
+        return t;
+    }
+
+    public static async void RefreshStartupSwitch(ToggleButton t) => t.IsChecked = await Task.Run(StartupTask.Exists);
+
     /// <summary>A switch with "On"/"Off" written before it, as Windows does.</summary>
     public static StackPanel LabeledSwitch(ToggleButton toggle)
     {

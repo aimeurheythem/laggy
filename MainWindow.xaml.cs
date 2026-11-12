@@ -29,6 +29,7 @@ public partial class MainWindow : Window
         foreach (var c in Enum.GetValues<Category>())
             Add(TweakPage.Glyph(c), TweakPage.Name(c), () => new TweakPage(c));
         Separator();
+        Add("\uE771", "Customization", () => new CustomizationPage());
         Add("\uEDA2", "Cleanup", () => new CleanupPage());
         Add("\uE768", "Startup Apps", () => new StartupPage());
         Add("\uE9D9", "Processes", () => new ProcessesPage());

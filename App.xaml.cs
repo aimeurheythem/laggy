@@ -52,6 +52,22 @@ public partial class App : Application
             return;
         }
 
+        // Started by Laggy itself, without administrator rights, to load the dock plugin into Explorer: --dock-load <plugin dll>
+        int dl = Array.IndexOf(e.Args, "--dock-load");
+        if (dl >= 0 && dl + 1 < e.Args.Length)
+        {
+            Shutdown(Dock.LoadInto(e.Args[dl + 1]));
+            return;
+        }
+
+        // Loads the dock exactly as the running app does, for checking it. Exit code 0 when the taskbar has the plugin.
+        if (e.Args.Contains("--docktest"))
+        {
+            Dock.EnsureLoaded();
+            Shutdown(Dock.IsLoaded ? 0 : 1);
+            return;
+        }
+
         _mutex = new Mutex(true, @"Global\Laggy.Instance", out bool first);
         _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Global\Laggy.Show");
         if (!first)
@@ -73,6 +89,7 @@ public partial class App : Application
         Log.Write("Laggy started" + (TweakEngine.ReadOnly ? " (not administrator: read-only)" : ""));
         if (!TweakEngine.ReadOnly) Task.Run(StartupTask.MigrateFromZeroLag);
         Booster.Apply();
+        Dock.Apply();
         _tray = new Tray(ShowMain, ExitApp);
         if (!e.Args.Contains("--tray")) ShowMain();
     }
@@ -93,9 +110,9 @@ public partial class App : Application
     private void Main_Closing(object? sender, CancelEventArgs e)
     {
         if (_exiting) return;
-        if (Booster.NeedsBackground)
+        if (Booster.NeedsBackground || (Dock.Current.Enabled && Dock.Supported))
         {
-            // The timer and memory helpers only work while Laggy runs.
+            // The timer and memory helpers only work while Laggy runs; the dock needs Laggy to come back after Explorer restarts.
             e.Cancel = true;
             _main!.Hide();
             _tray?.HintOnce();
