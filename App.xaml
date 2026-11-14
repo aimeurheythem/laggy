@@ -183,32 +183,27 @@
             </Setter>
         </Style>
 
-        <!-- Navigation item: Tag holds the icon glyph -->
+        <!-- Navigation item in the Windows 11 Settings style -->
         <Style x:Key="Nav" TargetType="RadioButton">
             <Setter Property="Foreground" Value="{x:Static z:Theme.Fg}"/>
             <Setter Property="FontSize" Value="14"/>
-            <Setter Property="Height" Value="36"/>
-            <Setter Property="Margin" Value="8,1,8,1"/>
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Margin" Value="12,1,12,1"/>
             <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
+                        <!-- Content is built in code: a coloured icon and the page name, as in Windows 11 Settings -->
                         <Border x:Name="Bd" CornerRadius="4" Background="Transparent">
                             <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="40"/>
-                                    <ColumnDefinition/>
-                                </Grid.ColumnDefinitions>
                                 <Border x:Name="Ind" Width="3" Height="16" CornerRadius="1.5" Background="{x:Static z:Theme.Accent}"
                                         HorizontalAlignment="Left" Visibility="Hidden"/>
-                                <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                           FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                <ContentPresenter Grid.Column="1" VerticalAlignment="Center"/>
+                                <ContentPresenter Margin="14,0,8,0" VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#2D2D2D"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#282828"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="#2D2D2D"/>

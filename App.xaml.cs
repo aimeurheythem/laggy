@@ -249,6 +249,18 @@ public partial class App : Application
                     Snapshot(w, Path.Combine(shots, "00-max.png"));
                     w.WindowState = WindowState.Normal;
                     await Task.Delay(600);
+                    // Narrow window: the navigation pane folds behind the menu button.
+                    double width = w.Width;
+                    w.Width = 640;
+                    await Task.Delay(1200);
+                    w.ScrollToTop();
+                    await Task.Delay(300);
+                    Snapshot(w, Path.Combine(shots, "00-narrow.png"));
+                    w.OpenPane();
+                    await Task.Delay(600);
+                    Snapshot(w, Path.Combine(shots, "00-narrow-menu.png"));
+                    w.Width = width;
+                    await Task.Delay(800);
                 }
                 if (w.CurrentTitle == "Network Optimizer")
                 {
