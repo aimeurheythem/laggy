@@ -160,7 +160,7 @@ internal sealed class DnsTab : NetTab
             ], Cols));
         }
         _results.Children.Add(Ui.Group(rows));
-        _results.Children.Add(Ui.Note("Cached: the median of repeated lookups of game and launcher names (what you get most of the time). Uncached: a new made-up name under each domain, so the server has to ask that domain's own servers. Score = cached + half of uncached + 20 per 1% failed; lower is better."));
+        _results.Children.Add(Ui.Note("Cached: the median of repeated lookups of game and launcher names (what you get most of the time). Uncached: a new made-up name under each domain, so the server has to ask that domain's own servers. Score = cached + half of uncached + 10 per 1% failed (Windows waits about a second after a failed lookup); lower is better."));
     }
 
     /// <summary>DNS entries on this PC that give no answer to a plain lookup.</summary>
@@ -185,10 +185,15 @@ internal sealed class DnsTab : NetTab
         if (current != null && current.Score - best.Score <= 5)
             return NetUi.Status(NetUi.GlyphOk, Theme.Good, "Your current DNS is about as fast as the best",
                 $"{best.Server.Name} is only {current.Score - best.Score:0} points better. Changing DNS won't make a difference you can feel.");
-        return NetUi.Status(NetUi.GlyphInfo, Theme.Accent, $"{best.Server.Name} answers fastest",
-            current == null
-                ? $"{NetUi.Ms(best.Cached.Median)} cached, {NetUi.Ms(best.Uncached.Median)} uncached. Your current DNS didn't answer the test."
-                : $"{NetUi.Ms(best.Cached.Median)} cached against {NetUi.Ms(current.Cached.Median)} for your current DNS. Lookups start sooner; your ping in matches stays the same.");
+        if (current == null)
+            return NetUi.Status(NetUi.GlyphInfo, Theme.Accent, $"{best.Server.Name} scores best",
+                $"{NetUi.Ms(best.Cached.Median)} cached, {NetUi.Ms(best.Uncached.Median)} uncached. Your current DNS didn't answer the test.");
+        // Only call it "fastest" when it is; a better score can also come from fewer failed lookups.
+        if (best.Cached.Median <= current.Cached.Median)
+            return NetUi.Status(NetUi.GlyphInfo, Theme.Accent, $"{best.Server.Name} answers fastest",
+                $"{NetUi.Ms(best.Cached.Median)} cached against {NetUi.Ms(current.Cached.Median)} for your current DNS. Lookups start sooner; your ping in matches stays the same.");
+        return NetUi.Status(NetUi.GlyphInfo, Theme.Accent, $"{best.Server.Name} is more reliable, not faster",
+            $"{NetUi.Pct(best.FailPercent)} of its lookups failed against {NetUi.Pct(current.FailPercent)} for your current DNS, but it's slower: {NetUi.Ms(best.Cached.Median)} cached against {NetUi.Ms(current.Cached.Median)}. Change only if lookups often fail for you.");
     }
 
     private UIElement UseCell(DnsResult r)

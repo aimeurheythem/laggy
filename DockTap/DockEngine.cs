@@ -24,7 +24,10 @@ internal static class DockEngine
     private static readonly List<DockBar> Bars = [];
     private static readonly object Gate = new();
     private static FileSystemWatcher? _watcher;
-    private static Timer? _debounce;
+    private static Timer? _debounce, _fpsPoll;
+    private static int? _fps;
+    /// <summary>The latest FPS from Laggy, or null when nothing draws frames.</summary>
+    public static int? Fps => _fps;
 
     public static DockSettings Settings { get; private set; } = DockSettings.Read(Folder);
 
@@ -59,6 +62,31 @@ internal static class DockEngine
         _watcher.Created += (_, _) => Changed();
         _watcher.Renamed += (_, _) => Changed();
         _watcher.EnableRaisingEvents = true;
+        _fpsPoll = new Timer(_ => PollFps(), null, 1000, 1000);
+    }
+
+    /// <summary>
+    /// Reads the FPS Laggy writes (dock-fps.txt) and hands it to every dock when it changes. A file read once a
+    /// second, and only while the dock is on.
+    /// </summary>
+    private static void PollFps()
+    {
+        try
+        {
+            int? fps = Settings.Enabled ? DockFps.Read(Folder) : null;
+            if (fps == _fps) return;
+            _fps = fps;
+            ForEachBar(b => b.RefreshFps());
+        }
+        catch (Exception ex) { Log.Write("FPS: " + ex.Message); }
+    }
+
+    /// <summary>Runs an action on every taskbar, each on its own thread.</summary>
+    private static void ForEachBar(Action<DockBar> action)
+    {
+        DockBar[] bars;
+        lock (Gate) bars = [.. Bars];
+        foreach (var b in bars) b.Run(() => action(b));
     }
 
     /// <summary>Forgets a taskbar Explorer removed (a screen was unplugged or the taskbar was rebuilt).</summary>
@@ -77,11 +105,9 @@ internal static class DockEngine
         {
             Settings = DockSettings.Read(Folder, Settings);
             Log.Write($"Settings: {Settings}");
-            DockBar[] bars;
-            lock (Gate) bars = [.. Bars];
-            foreach (var b in bars) b.Run(b.Refresh);
+            ForEachBar(b => b.Refresh());
 #if DOCKTEST
-            foreach (var b in bars) b.Run(b.TestHook);
+            ForEachBar(b => b.TestHook());
 #endif
         }, null, 150, Timeout.Infinite);
         }
@@ -103,6 +129,8 @@ internal sealed class DockBar
     private const double IconSize = 28, StartSize = 23, Slot = 38, IconRadius = 6;
     // The magnifier spreads over this many pixels on each side of the pointer.
     private const double Reach = 120;
+    // The FPS reading sits between the separator and the tray, in a fixed width so the dock doesn't twitch as it changes.
+    private const double FpsWidth = 60;
 
     private readonly CoreDispatcher _dispatcher;
     private Grid? _container;
@@ -111,6 +139,8 @@ internal sealed class DockBar
     private Canvas? _layer;
     private Grid? _pill;
     private Shape? _separator;
+    private Grid? _fpsView;
+    private TextBlock? _fpsNumber;
     private bool _applied, _rendering;
     private int _findAttempts;
     private readonly PointerEventHandler _moved, _exited;
@@ -232,6 +262,9 @@ internal sealed class DockBar
             _layer.Children.Add(_pill);
             _separator = Glass.Separator();
             _layer.Children.Add(_separator);
+            (_fpsView, _fpsNumber) = Glass.Fps(FpsWidth);
+            _layer.Children.Add(_fpsView);
+            RefreshFps();
             Grid.SetColumnSpan(_layer, Math.Max(1, _container.ColumnDefinitions.Count));
             Grid.SetRowSpan(_layer, Math.Max(1, _container.RowDefinitions.Count));
             _container.Children.Insert(0, _layer);
@@ -276,6 +309,8 @@ internal sealed class DockBar
         _layer = null;
         _pill = null;
         _separator = null;
+        _fpsView = null;
+        _fpsNumber = null;
         frame.HorizontalAlignment = _frameAlign;
         frame.Margin = _frameMargin;
         frame.Width = _frameWidth;
@@ -296,7 +331,7 @@ internal sealed class DockBar
         if (!_applied || _container == null || _tray == null) return;
         double c = _container.ActualWidth, f = frame.ActualWidth, t = _tray.ActualWidth;
         if (c <= 0 || f <= 0) return;
-        _left = Math.Max(PadX, Math.Round((c - (f + Gap + t)) / 2));
+        _left = Math.Max(PadX, Math.Round((c - (f + GapNow + t)) / 2));
         if (Math.Abs(frame.Margin.Left - _left) > 0.5)
             frame.Margin = new Thickness(_left, _frameMargin.Top, 0, _frameMargin.Bottom);
         StyleItems();
@@ -501,10 +536,10 @@ internal sealed class DockBar
         double left = _left, right = left + frame.ActualWidth;
         double grow = Spread(Math.Max(0, right - _pointerX)) * extra;
         double growLeft = Spread(Math.Max(0, _pointerX - left)) * extra;
-        _trayShift.X = Math.Round(left + frame.ActualWidth + Gap - _tray.ActualOffset.X + grow);
+        _trayShift.X = Math.Round(left + frame.ActualWidth + GapNow - _tray.ActualOffset.X + grow);
 
         double x = left - PadX - growLeft;
-        double width = frame.ActualWidth + Gap + _tray.ActualWidth + 2 * PadX + grow + growLeft;
+        double width = frame.ActualWidth + GapNow + _tray.ActualWidth + 2 * PadX + grow + growLeft;
         double height = Math.Max(0, _container.ActualHeight - 2 * Inset);
         Canvas.SetLeft(_pill, x);
         Canvas.SetTop(_pill, Inset);
@@ -519,6 +554,27 @@ internal sealed class DockBar
             Canvas.SetLeft(_separator, Math.Round(right + grow + Gap / 2));
             Canvas.SetTop(_separator, Math.Round(Inset + (height - sh) / 2));
         }
+        if (_fpsView != null)
+        {
+            _fpsView.Height = height;
+            Canvas.SetLeft(_fpsView, Math.Round(right + grow + Gap));
+            Canvas.SetTop(_fpsView, Inset);
+        }
+    }
+
+    /// <summary>The space between the app buttons and the tray: wider while the FPS reading is shown.</summary>
+    private double GapNow => Gap + (_fpsView != null && DockEngine.Fps != null ? FpsWidth : 0);
+
+    /// <summary>Shows Laggy's latest FPS reading (<see cref="DockEngine.Fps"/>), or hides it when there's none.</summary>
+    public void RefreshFps()
+    {
+        if (_fpsView == null || _fpsNumber == null) return;
+        int? fps = DockEngine.Fps;
+        _fpsNumber.Text = fps?.ToString() ?? "";
+        var vis = fps != null ? Visibility.Visible : Visibility.Collapsed;
+        if (_fpsView.Visibility == vis) return;
+        _fpsView.Visibility = vis;
+        Layout(); // the dock widens or narrows by the reading's width
     }
 
 #if DOCKTEST
@@ -693,8 +749,35 @@ internal static class Glass
         Fill = new SolidColorBrush(Argb(135, 255, 255, 255)),
     };
 
+    /// <summary>"604 FPS" in the dock: the number in the dot's soft white, the unit smaller and dimmer, centred in a fixed width.</summary>
+    public static (Grid View, TextBlock Number) Fps(double width)
+    {
+        var number = new TextBlock
+        {
+            FontSize = 14,
+            FontWeight = Windows.UI.Text.FontWeights.SemiBold,
+            Foreground = DotBrush(),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var unit = new TextBlock
+        {
+            Text = "FPS",
+            FontSize = 9,
+            FontWeight = Windows.UI.Text.FontWeights.SemiBold,
+            Foreground = DotBrush(170),
+            Margin = new Thickness(3, 3, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        row.Children.Add(number);
+        row.Children.Add(unit);
+        var view = new Grid { Width = width, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+        view.Children.Add(row);
+        return (view, number);
+    }
+
     /// <summary>The running indicator dot: soft white, like the macOS dock.</summary>
-    public static Brush DotBrush() => new SolidColorBrush(Argb(255, 243, 243, 245));
+    public static Brush DotBrush(byte alpha = 255) => new SolidColorBrush(Argb(alpha, 243, 243, 245));
 
     private static LinearGradientBrush Vertical(params (double Offset, Windows.UI.Color Color)[] stops)
     {

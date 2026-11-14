@@ -64,6 +64,16 @@ public class DnsTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void OneLostLookupDoesNotOutweighAMuchFasterServer()
+    {
+        // Seen on a real PC: Cloudflare 10 ms cached with 1 of 24 lookups lost, OpenDNS 54 ms with none lost.
+        double?[] Fill(double v, int n, int lost) => [.. Enumerable.Repeat<double?>(v, n - lost), .. Enumerable.Repeat<double?>(null, lost)];
+        var fast = new DnsResult(new("cf", "Cloudflare", ["1.1.1.1"], [], "public", true, null), "1.1.1.1", Stats.Compute(Fill(10, 18, 1)), Stats.Compute(Fill(49, 6, 0)), false);
+        var slow = new DnsResult(new("od", "OpenDNS", ["208.67.222.222"], [], "public", true, null), "208.67.222.222", Stats.Compute(Fill(54, 18, 0)), Stats.Compute(Fill(69, 6, 0)), false);
+        Assert.Equal(["cf", "od"], DnsScore.Rank([slow, fast]).Select(r => r.Server.Id));
+    }
+
+    [Fact]
     public void UncachedNamesAreUnique()
     {
         var a = DnsBenchmark.UncachedName("ea.com");

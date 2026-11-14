@@ -17,6 +17,7 @@ internal sealed class LiveTab : NetTab
     private DateTime _lastDraw;
     private bool _visible;
     private RunningGame? _drawnFor;
+    private bool _drawnInMatch;
 
     public override string Title => "Live";
     private static LiveMonitor Live => NetServices.Live;
@@ -45,7 +46,7 @@ internal sealed class LiveTab : NetTab
     private void OnChanged() => _now.Dispatcher.BeginInvoke(() =>
     {
         if (!_visible || DateTime.Now - _lastDraw < TimeSpan.FromMilliseconds(900)) return;
-        bool ended = _drawnFor != null && Live.Game == null;
+        bool ended = (_drawnFor != null && Live.Game == null) || (_drawnInMatch && !Live.InMatch);
         BuildNow();
         if (ended) _ = BuildSessionsAsync();
     });
@@ -72,6 +73,7 @@ internal sealed class LiveTab : NetTab
         _lastDraw = DateTime.Now;
         var game = Live.Game;
         _drawnFor = game;
+        _drawnInMatch = Live.InMatch;
         _now.Children.Clear();
         if (game == null)
         {
@@ -83,11 +85,25 @@ internal sealed class LiveTab : NetTab
         var targets = Live.Views;
         var main = targets.LastOrDefault();
         var rows = new List<UIElement>();
+        if (!Live.InMatch)
+        {
+            rows.Add(Live.MatchEndedAt is { } at
+                ? NetUi.Status(NetUi.GlyphInfo, Theme.Sub, $"Match over at {at:HH:mm}",
+                    $"The graph below is that match, stopped. A new graph starts with your next {game.Name} match, with that match's server.")
+                : NetUi.Status(NetUi.GlyphInfo, Theme.Sub, $"{game.Name} is open, waiting for a match",
+                    "The graph starts when a match starts: Laggy sees the game begin a steady packet stream with a server."));
+            if (targets.Count == 0)
+            {
+                _now.Children.Add(Ui.Group(rows));
+                return;
+            }
+        }
         string serverLine = Live.ServerNote != null ? "Game server unknown: " + Live.ServerNote
             : Live.ServerSilent ? "The game server doesn't answer ping, so the graph uses the internet target instead."
             : targets.Any(t => t.Name == "Game server") ? $"Game server {targets.First(t => t.Name == "Game server").Address}" + (Live.ServerPlace is { } p ? ", " + p : "")
-            : "Looking for the game server (the address the game exchanges the most data with)…";
-        rows.Add(NetUi.Status(NetUi.GlyphOk, Theme.Good, $"Watching {game.Name}", serverLine));
+            : "Game server unknown.";
+        if (Live.InMatch) rows.Add(NetUi.Status(NetUi.GlyphOk, Theme.Good, $"Watching {game.Name}", serverLine));
+        else rows.Add(Ui.Row(serverLine, null, null, ""));
 
         var colors = new Brush[] { Theme.Dim, Theme.Sub, Theme.Accent };
         var series = targets.Select((t, i) => new PingGraph.Series(colors[Math.Min(i + (3 - targets.Count), 2)], t.Recent.ToList())).ToList();
@@ -109,6 +125,7 @@ internal sealed class LiveTab : NetTab
                 NetUi.Num(NetUi.Ms(st.Median)), NetUi.Num(NetUi.Ms(st.P95)), NetUi.Num(NetUi.Pct(st.LossPercent), NetUi.LossBrush(st.LossPercent))], TargetCols));
         }
         _now.Children.Add(Ui.Group(rows));
+        BuildPackets();
 
         var spikes = Live.Spikes;
         _now.Children.Add(Ui.Heading(spikes.Count == 0 ? "Spikes" : $"Spikes this match ({spikes.Count})"));
@@ -118,6 +135,29 @@ internal sealed class LiveTab : NetTab
             _now.Children.Add(Ui.Group(spikes.TakeLast(8).Reverse().Select(s => (UIElement)Ui.Row(
                 $"{s.At:HH:mm:ss}  {(s.Ms is { } ms ? NetUi.Ms(ms) : "lost")} (normal {NetUi.Ms(s.Normal)})", s.Text, null,
                 s.Cause == SpikeCause.Server ? NetUi.GlyphInfo : NetUi.GlyphWarn))));
+    }
+
+    /// <summary>Game packets: the game's own traffic with the server, so a freeze shows up as a stall even when ping looks fine.</summary>
+    private void BuildPackets()
+    {
+        var p = Live.Packets;
+        _now.Children.Add(Ui.Heading(p is { Stalls.Count: > 0 } ? $"Game packets ({NetUi.Plural(p.Stalls.Count, "stall")})" : "Game packets"));
+        if (p == null)
+        {
+            _now.Children.Add(Ui.Group(Ui.Row("Waiting for the game server",
+                Live.ServerNote ?? "Counting starts with the match: Laggy needs the game server it streams packets with.", null, NetUi.GlyphInfo)));
+            return;
+        }
+        var rows = new List<UIElement>();
+        string rate = $"{p.InPerSec:0} a second from the server, {p.OutPerSec:0} to it (usually {p.MedianInPerSec:0})";
+        rows.Add(p.Stalls.Count == 0
+            ? NetUi.Status(NetUi.GlyphOk, Theme.Good, "Arriving steadily", $"{rate}. No gap longer than {p.LongestGapMs:0} ms this match.")
+            : NetUi.Status(NetUi.GlyphWarn, Theme.Caution, $"{NetUi.Plural(p.Stalls.Count, "stall")} this match, longest {p.LongestGapMs:0} ms",
+                $"{rate}. A stall is a moment when no packets arrived from the server: you feel it as a freeze or a slow-down."));
+        foreach (var (at, gap) in p.Stalls.TakeLast(6).Reverse())
+            rows.Add(Ui.Row($"{at:HH:mm:ss}  no packets for {gap:0} ms", null, null, ""));
+        _now.Children.Add(Ui.Group(rows));
+        _now.Children.Add(Ui.Note("Counted by Windows' event tracing as each packet arrives: the game's real traffic, not ping. If packets keep arriving steadily while the match feels slow, the slowness comes from the game or your opponent, not your line."));
     }
 
     private async Task BuildSessionsAsync()
@@ -141,6 +181,8 @@ internal sealed class LiveTab : NetTab
         var parts = new List<string>();
         if (s.ServerPlace != null || s.Server != null) parts.Add("Server " + (s.ServerPlace ?? s.Server));
         if (main is { Stats.Answered: true }) parts.Add($"{main.Name.ToLowerInvariant()} {NetUi.Ms(main.Stats.Median)} median, {NetUi.Pct(main.Stats.LossPercent)} lost");
+        if (s.PacketsPerSecond is { } pps)
+            parts.Add($"game packets {pps:0} a second, " + (s.Stalls == 0 ? "no stalls" : $"{NetUi.Plural(s.Stalls, "stall")} (longest {s.LongestGapMs:0} ms)"));
         if (s.Spikes.Count == 0) parts.Add("no spikes");
         else
         {

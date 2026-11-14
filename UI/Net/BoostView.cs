@@ -6,8 +6,9 @@ namespace Laggy;
 
 /// <summary>
 /// The front of the Network Optimizer: one Boost button that checks the connection, picks the fastest DNS, turns on
-/// the network settings your games' profiles ask for, the Bandwidth Guard and the in-match lag check, then measures
-/// again. Only safe, reversible changes; one Undo puts back exactly what it changed.
+/// the network settings your games' profiles ask for, tries two low-impact extras (kept only if ping doesn't get
+/// worse), the Bandwidth Guard and the in-match lag check, measures again, and finds the best server region for each
+/// of your games. Only safe, reversible changes; one Undo puts back exactly what it changed.
 /// </summary>
 internal sealed class BoostView
 {
@@ -57,7 +58,7 @@ internal sealed class BoostView
         {
             _ring.Text = "-";
             _ring.Value = 0;
-            _summary.Text = "Boost tests your connection, picks the fastest DNS and sets Windows up for online games. About a minute; Undo puts everything back.";
+            _summary.Text = "Boost tests your connection, picks the fastest DNS, sets Windows up for online games and finds the best server for each of your games. About two minutes; Undo puts everything back.";
         }
         else
         {
@@ -96,10 +97,19 @@ internal sealed class BoostView
                 : state.DnsKept != null ? "You picked a DNS server yourself, so Boost left it."
                 : "DNS can't be changed on this PC."));
 
-        var titles = state.TweaksTurnedOn.Select(id => Hub.Find(id)?.Title ?? id).ToList();
+        var titles = state.TweaksTurnedOn.Except(state.TweaksTried).Select(TweaksTab.TitleOf).ToList();
         rows.Add(titles.Count > 0
             ? NetUi.Status(NetUi.GlyphOk, Theme.Good, $"{NetUi.Plural(titles.Count, "Windows network setting")} turned on", string.Join(", ", titles))
             : NetUi.Status(NetUi.GlyphOk, Theme.Sub, "Windows network settings already set", null));
+
+        var kept = state.TweaksTried.Intersect(state.TweaksTurnedOn).Select(TweaksTab.TitleOf).ToList();
+        var rejected = state.TweaksTried.Except(state.TweaksTurnedOn).Select(TweaksTab.TitleOf).ToList();
+        if (kept.Count > 0)
+            rows.Add(NetUi.Status(NetUi.GlyphOk, Theme.Good, $"Kept after testing: {string.Join(", ", kept)}",
+                "Low-impact extras. Boost measured ping with them on and kept them because it didn't get worse. " + state.TrialSummary));
+        if (rejected.Count > 0)
+            rows.Add(NetUi.Status(NetUi.GlyphWarn, Theme.Caution, $"Turned back off: {string.Join(", ", rejected)}",
+                "Ping got worse with them on, so Boost undid them. " + state.TrialSummary));
 
         if (S.GuardEnabled)
             rows.Add(NetUi.Status(NetUi.GlyphOk, state.GuardTurnedOn ? Theme.Good : Theme.Sub, "Bandwidth Guard: on during matches",
@@ -112,9 +122,33 @@ internal sealed class BoostView
             rows.Add(Ui.Row($"Ping {NetUi.Ms(b.Internet.Median)} before, {NetUi.Ms(a.Internet.Median)} after",
                 $"Jitter {NetUi.Ms(b.Internet.Jitter)} before, {NetUi.Ms(a.Internet.Jitter)} after. Measured to {NetServices.Config.RouteTarget}.", null, null));
 
+        _result.Children.Add(Ui.Group(rows));
+        ShowServers(state);
+
+        rows = [];
         string games = state.Games.Count > 0 ? string.Join(", ", state.Games) : "Online games";
         rows.Add(NetUi.Status(NetUi.GlyphInfo, Theme.Sub, "About lag from other players",
             $"{games} pick their own match server. When the other player has a bad connection, the lag is on their side and no app can fix it. Laggy keeps your side clean and tells you when it happens."));
+        _result.Children.Add(Ui.Group(rows));
+    }
+
+    private void ShowServers(BoostState state)
+    {
+        if (state.Servers.Count == 0) return;
+        var head = Ui.Heading("Best server for you");
+        head.Margin = new Thickness(2, 22, 0, 8);
+        _result.Children.Add(head);
+        var rows = new List<UIElement>();
+        foreach (var sv in state.Servers)
+        {
+            string detail = $"{NetUi.Ms(sv.Median)} ping, {NetUi.Ms(sv.Jitter)} jitter, {NetUi.Pct(sv.Loss)} lost." +
+                (sv.AboutAsGood.Count > 0 ? $" {string.Join(" and ", sv.AboutAsGood)} {(sv.AboutAsGood.Count == 1 ? "is" : "are")} about as good." : "") +
+                (sv.Approximate ? " Approximate: measured to the nearest Amazon data centres, because this game doesn't publish its servers." : "");
+            rows.Add(NetUi.Status(NetUi.GlyphOk, Theme.Good, $"{sv.Game}: {sv.Region}", detail));
+            if (sv.HowToPick != null) rows.Add(Ui.Row("In the game", sv.HowToPick, null, ""));
+        }
+        rows.Add(NetUi.Status(NetUi.GlyphInfo, Theme.Sub, "Why Laggy doesn't connect you itself",
+            "The game's matchmaking picks the server. Forcing it means routing game traffic through a VPN or blocking servers, which anti-cheat can flag. Pick this region in the game where it lets you; the Regions tab has the full ranking."));
         _result.Children.Add(Ui.Group(rows));
     }
 
@@ -184,13 +218,18 @@ internal sealed class BoostView
             S.Boost = state;
             S.Save();
 
-            // 5. Measure again.
+            // 5. Measure again, then try the low-impact extras and keep them only if ping doesn't get worse.
             SetStatus("Waiting for the connection to settle…");
             await TweaksTab.SettleAsync(restarts);
             SetStatus("Measuring ping after changes…");
             state.After = await TweaksTab.MeasureAsync();
             S.Save();
-            Log.Write($"Network Boost: grade {state.Grade}, DNS {state.DnsSetTo ?? "kept"}, {state.TweaksTurnedOn.Count} tweak(s), Guard {(state.GuardTurnedOn ? "on" : "unchanged")}, live check {(state.LiveTurnedOn ? "on" : "unchanged")}");
+            await TryExtrasAsync(state, plan);
+
+            // 6. The best server region for each of your games.
+            await FindServersAsync(state, plan);
+            S.Save();
+            Log.Write($"Network Boost: grade {state.Grade}, DNS {state.DnsSetTo ?? "kept"}, {state.TweaksTurnedOn.Count} tweak(s) ({state.TweaksTried.Except(state.TweaksTurnedOn).Count()} extra undone), Guard {(state.GuardTurnedOn ? "on" : "unchanged")}, live check {(state.LiveTurnedOn ? "on" : "unchanged")}, servers: {string.Join(", ", state.Servers.Select(sv => sv.Game + " " + sv.Region))}");
             SetStatus("");
         }
         catch (Exception ex)
@@ -208,6 +247,70 @@ internal sealed class BoostView
             _busy = false;
             _boost.IsEnabled = !TweakEngine.ReadOnly;
             Show();
+        }
+    }
+
+    /// <summary>
+    /// Turns on the low-impact extras (power plan, interrupt moderation off), measures, and turns them back off when
+    /// ping got worse than it was right after the profile changes.
+    /// </summary>
+    private async Task TryExtrasAsync(BoostState state, BoostPlan plan)
+    {
+        var turned = new List<TweakVM>();
+        bool restarts = false;
+        foreach (var id in BoostRules.TrialTweaks(plan.Tweaks, SystemInfo.HasBattery))
+        {
+            if (Hub.Find(id) is not { Available: true, IsOn: false } vm || vm.Tweak.Confirm) continue;
+            SetStatus($"Trying {vm.Title}…");
+            await Hub.Toggle(vm, true);
+            if (!vm.IsOn) continue;
+            turned.Add(vm);
+            state.TweaksTried.Add(id);
+            state.TweaksTurnedOn.Add(id);
+            restarts |= vm.Warning != null;
+        }
+        if (turned.Count == 0 || state.After is not { } before) return;
+        S.Save();
+        SetStatus("Waiting for the connection to settle…");
+        await TweaksTab.SettleAsync(restarts);
+        SetStatus("Measuring ping with the extras on…");
+        var after = await TweaksTab.MeasureAsync();
+        var (verdict, summary) = TrialRules.Judge(before, after);
+        state.TrialSummary = summary;
+        if (BoostRules.KeepTrial(verdict))
+        {
+            state.After = after;
+            return;
+        }
+        SetStatus("Ping got worse with the extras, turning them back off…");
+        // One by one, not Hub.ApplyMany: that ends with a summary dialog in the middle of Boost.
+        foreach (var vm in turned)
+        {
+            await Hub.Toggle(vm, false);
+            if (!vm.IsOn) state.TweaksTurnedOn.Remove(vm.Tweak.Id);
+        }
+        await TweaksTab.SettleAsync(restarts);
+    }
+
+    /// <summary>
+    /// Pings every region of each game (10 pings each, as the Regions tab) and keeps the best one. A failed test
+    /// only skips that game: Boost's changes are already done.
+    /// </summary>
+    private async Task FindServersAsync(BoostState state, BoostPlan plan)
+    {
+        foreach (var game in plan.ServerGames)
+        {
+            try
+            {
+                SetStatus($"Finding the best server for {game.Name}…");
+                var progress = new Progress<(int Done, int Total)>(p => SetStatus($"Finding the best server for {game.Name}: {p.Done} of {p.Total} regions…"));
+                var (ranked, _) = await NetServices.RegionTester().RankGameAsync(NetServices.Regions, game, S.RegionsAllAreas, progress, CancellationToken.None);
+                if (BoostRules.BestServer(game, ranked) is { } best) state.Servers.Add(best);
+            }
+            catch (Exception ex)
+            {
+                Log.Write($"Boost server test for {game.Name} failed: " + ex.Message);
+            }
         }
     }
 

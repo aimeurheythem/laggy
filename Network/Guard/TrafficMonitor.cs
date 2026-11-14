@@ -19,6 +19,10 @@ public interface ITrafficMonitor : IDisposable
     List<AppTraffic> Sample(string owner);
     /// <summary>Public remote addresses the given processes exchanged UDP packets with, by packet count.</summary>
     Dictionary<IPAddress, long> UdpPeers(IReadOnlyCollection<int> pids);
+    /// <summary>Starts timing every UDP packet to and from one address (the match server); null stops.</summary>
+    void WatchPeer(IPAddress? peer);
+    /// <summary>The watched address's packet rates and the longest gap between arrivals since the previous call.</summary>
+    PacketFlow TakeFlow();
 }
 
 /// <summary>
@@ -39,6 +43,8 @@ public sealed class EtwTrafficMonitor : ITrafficMonitor
     private readonly Dictionary<(int Pid, IPAddress Peer), long> _udpPeers = [];
     private TraceEventSession? _session;
     private Thread? _thread;
+    private volatile IPAddress? _watch;
+    private PacketClock _clock = new();
     /// <summary>Each caller (the Guard, the live monitor) gets its own rate window.</summary>
     private readonly Dictionary<string, (DateTime At, Dictionary<int, (long Sent, long Received)> Seen)> _owners = [];
     private int _users;
@@ -73,8 +79,16 @@ public sealed class EtwTrafficMonitor : ITrafficMonitor
             kernel.TcpIpRecv += d => Add(d.ProcessID, 0, d.size);
             kernel.TcpIpSendIPV6 += d => Add(d.ProcessID, d.size, 0);
             kernel.TcpIpRecvIPV6 += d => Add(d.ProcessID, 0, d.size);
-            kernel.UdpIpSend += d => AddUdp(d.ProcessID, d.size, 0, d.daddr);
-            kernel.UdpIpRecv += d => AddUdp(d.ProcessID, 0, d.size, d.saddr);
+            kernel.UdpIpSend += d =>
+            {
+                AddUdp(d.ProcessID, d.size, 0, d.daddr);
+                Time(d.daddr, d.TimeStampRelativeMSec, false);
+            };
+            kernel.UdpIpRecv += d =>
+            {
+                AddUdp(d.ProcessID, 0, d.size, d.saddr);
+                Time(d.saddr, d.TimeStampRelativeMSec, true);
+            };
             kernel.UdpIpSendIPV6 += d => AddUdp(d.ProcessID, d.size, 0, d.daddr);
             kernel.UdpIpRecvIPV6 += d => AddUdp(d.ProcessID, 0, d.size, d.saddr);
             lock (_gate)
@@ -202,6 +216,32 @@ public sealed class EtwTrafficMonitor : ITrafficMonitor
         }
         return perExe.Select(kv => new AppTraffic(kv.Key, kv.Value.Pids.ToArray(), kv.Value.Up * 8 / seconds / 1e6, kv.Value.Down * 8 / seconds / 1e6))
             .OrderByDescending(a => a.UpMbps + a.DownMbps).ToList();
+    }
+
+    /// <summary>Packet timing for the watched address only, by the event's own timestamp so ETW's buffering doesn't blur the gaps.</summary>
+    private void Time(IPAddress? peer, double ms, bool received)
+    {
+        var watch = _watch;
+        if (watch == null || peer == null || !peer.Equals(watch)) return;
+        lock (_gate)
+        {
+            if (received) _clock.Received(ms);
+            else _clock.Sent(ms);
+        }
+    }
+
+    public void WatchPeer(IPAddress? peer)
+    {
+        lock (_gate)
+        {
+            _watch = peer;
+            _clock = new PacketClock();
+        }
+    }
+
+    public PacketFlow TakeFlow()
+    {
+        lock (_gate) return _clock.Take();
     }
 
     public Dictionary<IPAddress, long> UdpPeers(IReadOnlyCollection<int> pids)

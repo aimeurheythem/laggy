@@ -311,6 +311,22 @@ internal static class Catalog
         },
         new()
         {
+            Id = Net.ServerLock.TweakId, Category = Category.Network, Level = Level.Situational, Impact = Impact.None,
+            Title = "Block the game servers you picked",
+            Description = "Blocks the servers you picked on the Network Optimizer's Servers tab with Windows Firewall rules named Laggy_ServerLock (UDP only, so logins and menus keep working), so matchmaking has to use the ones you keep. Nothing inside the game is touched.",
+            Warning = "With fewer servers allowed, finding a match can take longer or fail.",
+            Changes = [new Net.ServerLockChange(Net.ServerLock.Ranges)],
+        },
+        new()
+        {
+            Id = Net.TcpMatchBlock.TweakId, Category = Category.Network, Level = Level.Situational, Impact = Impact.None,
+            Title = "eFootball: block TCP matches",
+            Description = "A Windows Firewall rule named Laggy_NoTcpMatch blocks eFootball's outgoing TCP to the relay ports in Laggy's network config (tcpBlock), so matches use UDP. The ports come from players, not from Konami, so they are marked unverified. Logins and menus use other ports. Nothing inside the game is touched.",
+            Warning = "If Konami moves the relay to other ports this does nothing; if it starts using these ports for something else, that part can stop working. Turn it off to undo.",
+            Changes = [new Net.TcpMatchBlockChange(Net.TcpMatchBlock.Targets)],
+        },
+        new()
+        {
             Id = "net.delivery", Category = Category.Network, Impact = Impact.Low,
             Title = "No uploading updates to other PCs",
             Description = "Windows stops using your upload bandwidth to send updates to strangers' PCs over the internet (Delivery Optimization).",

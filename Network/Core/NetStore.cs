@@ -112,6 +112,8 @@ public sealed class NetSettings
     /// <summary>Exes the user added to the never-limit list, and defaults they took off it.</summary>
     public List<string> NeverLimitAdded { get; set; } = [];
     public List<string> NeverLimitRemoved { get; set; } = [];
+    /// <summary>Servers tab: per game, the servers blocked (what net.serverlock blocks) and the "only this server" pick.</summary>
+    public Dictionary<string, ServerPicks> ServerLock { get; set; } = [];
 
     private static string FilePath => Path.Combine(NetPaths.Root, "settings.json");
     private static NetSettings? _current;

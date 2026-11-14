@@ -104,6 +104,7 @@ public partial class App : Application
         _tray = new Tray(ShowMain, ExitApp);
         Net.NetServices.Guard.Notify += Tray.Notify;
         _ = Task.Run(Net.NetServices.Guard.StartAsync); // leftover check runs PowerShell: keep it off the UI thread
+        Net.NetServices.Live.MatchEnded += id => Dispatcher.InvokeAsync(() => ServerLockSync.AfterMatch(id));
         Net.NetServices.Live.Apply();
         Net.NetServices.Hourly.Apply();
         FpsOverlay.Apply();

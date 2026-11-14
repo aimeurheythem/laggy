@@ -1,0 +1,176 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json.Nodes;
+
+namespace Laggy.Net;
+
+/// <summary>The servers the user blocked for one game on the Servers tab, and the one server they want only (or null).</summary>
+public sealed class ServerPicks
+{
+    public List<string> Blocked { get; set; } = [];
+    /// <summary>"Only this server": every other server Laggy sees for the game gets blocked, now and after each match.</summary>
+    public string? Only { get; set; }
+}
+
+/// <summary>
+/// Server lock: Windows Firewall rules (Laggy_ServerLock, UDP, in and out) that block the game servers the user picked,
+/// so matchmaking has to use the others. Only servers Laggy saw in the user's own matches can be picked. Nothing in the
+/// game is touched: a firewall rule is a Windows setting, and turning the tweak off deletes the rules.
+/// </summary>
+public static class ServerLock
+{
+    public const string TweakId = "net.serverlock";
+    public const string RuleName = "Laggy_ServerLock";
+
+    private static NetSettings S => NetSettings.Current;
+
+    public static ServerPicks For(string gameId)
+    {
+        if (!S.ServerLock.TryGetValue(gameId, out var p)) S.ServerLock[gameId] = p = new();
+        return p;
+    }
+
+    /// <summary>The servers to show for a game: those Laggy saw in matches, plus blocked ones that fell off that list.</summary>
+    public static List<LearnedServer> Servers(string gameId)
+    {
+        var seen = LearnedServers.All().GetValueOrDefault(gameId) ?? [];
+        var picks = S.ServerLock.GetValueOrDefault(gameId);
+        var extra = (picks?.Blocked ?? []).Where(a => seen.All(s => s.Address != a)).Select(a => new LearnedServer { Address = a });
+        return [.. seen.Where(s => IsV4(s.Address)), .. extra];
+    }
+
+    public static void SetBlocked(string gameId, string address, bool block)
+    {
+        var p = For(gameId);
+        p.Blocked.Remove(address);
+        if (block) p.Blocked.Add(address);
+        // Keeping another server ends "only this server"; the blocks stay as they are.
+        else if (p.Only != null && p.Only != address) p.Only = null;
+        if (block && p.Only == address) p.Only = null;
+        S.Save();
+    }
+
+    /// <summary>Only this server: blocks every other server seen for the game, and new ones after each match.</summary>
+    public static void SetOnly(string gameId, string address)
+    {
+        var p = For(gameId);
+        p.Only = address;
+        p.Blocked = [.. p.Blocked.Union(Servers(gameId).Select(s => s.Address)).Where(a => a != address).Distinct()];
+        S.Save();
+    }
+
+    /// <summary>Unblocks everything for the game.</summary>
+    public static void Clear(string gameId)
+    {
+        S.ServerLock.Remove(gameId);
+        S.Save();
+    }
+
+    /// <summary>Blocks every measured server slower than <paramref name="limitMs"/>; servers that didn't answer are left alone.</summary>
+    public static int BlockSlowerThan(string gameId, IReadOnlyDictionary<string, double> pings, double limitMs)
+    {
+        var p = For(gameId);
+        var slow = pings.Where(x => x.Value > limitMs && x.Key != p.Only && !p.Blocked.Contains(x.Key)).Select(x => x.Key).ToList();
+        p.Blocked.AddRange(slow);
+        S.Save();
+        return slow.Count;
+    }
+
+    /// <summary>After a match in "only this server" mode: servers seen since get blocked too. True when something was added.</summary>
+    public static bool AbsorbNew(string gameId)
+    {
+        if (S.ServerLock.GetValueOrDefault(gameId) is not { Only: { } only } p) return false;
+        var fresh = Servers(gameId).Select(s => s.Address).Where(a => a != only && !p.Blocked.Contains(a)).ToList();
+        if (fresh.Count == 0) return false;
+        p.Blocked.AddRange(fresh);
+        S.Save();
+        return true;
+    }
+
+    /// <summary>What the firewall rules block now, for every game.</summary>
+    public static List<string> Ranges() => Ranges(S.ServerLock, LearnedServers.All());
+
+    /// <summary>
+    /// A blocked server's whole /24 is blocked, so the servers next to it go too, unless a server the user keeps is in
+    /// the same /24: then only that address. Sorted, so the same picks always give the same rule.
+    /// </summary>
+    internal static List<string> Ranges(IReadOnlyDictionary<string, ServerPicks> picks, IReadOnlyDictionary<string, List<LearnedServer>> learned)
+    {
+        var result = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var (game, p) in picks)
+        {
+            var blocked = p.Blocked.Where(a => a != p.Only && IsV4(a)).ToHashSet();
+            var kept = (learned.GetValueOrDefault(game) ?? []).Select(s => s.Address).Where(a => !blocked.Contains(a))
+                .Append(p.Only).OfType<string>().Where(IsV4).Select(Prefix).ToHashSet();
+            foreach (var a in blocked) result.Add(kept.Contains(Prefix(a)) ? a : Prefix(a) + ".0/24");
+        }
+        return [.. result];
+    }
+
+    internal static bool IsV4(string address) => IPAddress.TryParse(address, out var ip) && ip.AddressFamily == AddressFamily.InterNetwork;
+
+    private static string Prefix(string v4) => v4[..v4.LastIndexOf('.')];
+
+    internal static string Describe(IReadOnlyList<string> ranges) => "Laggy server lock: " + string.Join(",", ranges);
+}
+
+/// <summary>Laggy's own firewall rules through netsh: replace a named rule set, delete it, check it by its description.</summary>
+internal static class FirewallRule
+{
+    private static string Netsh => Shell.Sys("netsh.exe");
+
+    /// <summary>
+    /// True when a rule with this name exists and carries exactly this description. Matched as the end of an output line,
+    /// so it works whatever language Windows prints the "Description" label in.
+    /// </summary>
+    public static bool Has(string name, string description)
+    {
+        var (code, output) = Shell.Run(Netsh, $"advfirewall firewall show rule name=\"{name}\" verbose", 15_000);
+        return code == 0 && output.Split('\n').Any(l => l.TrimEnd().EndsWith(description, StringComparison.Ordinal));
+    }
+
+    /// <summary>Deletes every rule with this name; "no rules match" when there are none is fine.</summary>
+    public static void Delete(string name) => Shell.Run(Netsh, $"advfirewall firewall delete rule name=\"{name}\"", 15_000);
+
+    /// <summary>Deletes the old rules and adds the new ones. If one add fails, none stay, so a failed tweak blocks nothing.</summary>
+    public static void Replace(string name, IEnumerable<string> addCommands)
+    {
+        Delete(name);
+        try
+        {
+            foreach (var args in addCommands) Shell.Check(Shell.Run(Netsh, args, 15_000));
+        }
+        catch
+        {
+            Delete(name);
+            throw;
+        }
+    }
+}
+
+/// <summary>Creates or deletes the Laggy_ServerLock firewall rules. Nothing existed before, so the backup is empty and undo deletes them.</summary>
+public sealed class ServerLockChange(Func<IReadOnlyList<string>> ranges) : IChange
+{
+    /// <summary>On when the rules exist and block exactly the current picks (the picks are written into the rule's description).</summary>
+    public bool IsApplied()
+    {
+        var want = ranges();
+        return want.Count > 0 && FirewallRule.Has(ServerLock.RuleName, ServerLock.Describe(want));
+    }
+
+    public JsonNode? Capture() => null;
+
+    public void Apply()
+    {
+        var want = ranges();
+        if (want.Count == 0) throw new InvalidOperationException("Pick the servers to block on the Network Optimizer's Servers tab first.");
+        if (NetServices.Games.Find() is { } game && NetSettings.Current.ServerLock.ContainsKey(game.Id))
+            throw new InvalidOperationException($"Close {game.Name} first: blocking servers during a match could drop it.");
+        FirewallRule.Replace(ServerLock.RuleName, [Commands("out", want), Commands("in", want)]);
+    }
+
+    public void Restore(JsonNode? saved) => FirewallRule.Delete(ServerLock.RuleName);
+
+    internal static string Commands(string dir, IReadOnlyList<string> ranges) =>
+        $"advfirewall firewall add rule name=\"{ServerLock.RuleName}\" dir={dir} action=block protocol=UDP remoteip={string.Join(",", ranges)} description=\"{ServerLock.Describe(ranges)}\"";
+}

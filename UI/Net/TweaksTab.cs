@@ -116,7 +116,7 @@ internal sealed class TweaksTab : NetTab
         _profile.Children.Add(Ui.Group(rows));
     }
 
-    private static string TitleOf(string id) => Hub.Find(id)?.Title ?? id;
+    internal static string TitleOf(string id) => Hub.Find(id)?.Title ?? id;
 
     /// <summary>Measure, turn on the profile's tweaks and the Guard, measure again, and remember what changed.</summary>
     private async Task OptimizeAsync()

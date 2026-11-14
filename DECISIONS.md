@@ -126,7 +126,7 @@ What was chosen and why, one or two lines each. Newest decisions are added at th
 
 - **Servers:** your current DNS (the adapter's real IPv4 entries), Cloudflare, Google, Quad9, OpenDNS and AdGuard from network-config.json, plus any IPv4 servers you add. They are tested one after another so they don't compete for the line.
 - **Cached vs uncached:** for each game and launcher domain in the config, one lookup primes the server's cache, then 3 timed lookups give the "cached" time (what you get most of the time). One lookup of a new made-up name under the same domain (laggy-<random>.domain) gives the "uncached" time, because the server has to ask that domain's own servers. A "no such name" answer counts as an answer. Some resolvers can answer made-up names from signed-zone records (RFC 8198), which can make their uncached time look better than it is; the note on the tab explains what uncached means.
-- **Score = cached median + half the uncached median + 20 per 1% failed.** Lower is better. Within 5 points of the best, or the same address as the best, the tab says changing won't make a difference you can feel.
+- **Score = cached median + half the uncached median + 10 per 1% failed** (was 20 until 2026-11-13: one lost lookup out of about 24 cost 84 points and ranked a 54 ms server above a 10 ms one; 10 per 1% matches the roughly one second Windows waits after a failed lookup). The verdict says "answers fastest" only when the top server's cached time really is lower; otherwise it says it's more reliable, not faster. Lower is better. Within 5 points of the best, or the same address as the best, the tab says changing won't make a difference you can feel.
 - **Honest note:** DNS only affects name lookups when something connects. It does not change in-game ping. The tab says this right under the benchmark.
 - **Applying = catalog tweak `net.dns`** (Network category, Situational, so it's never in a preset). It goes through TweakEngine, so it gets the same restore point, backup.json entry, Backup & Restore listing and Undo everything as every other tweak. The backup is each active adapter's own DNS list per family. An empty list means DHCP and is put back as DHCP. Picking a second server keeps the first backup (the real original).
 - **IPv6:** the provider's IPv6 servers are set only if the adapter has a public IPv6 address and a test lookup over IPv6 worked. Otherwise only IPv4 is changed.
@@ -193,3 +193,37 @@ What was chosen and why, one or two lines each. Newest decisions are added at th
   - DNS netsh commands, spike rules, region scoring
   - tweak verdicts, profiles, best hours, CSV/JSON export
   - hourly-test skips, and what Delete measurements keeps
+
+## Boost: extras and best server (2026-11-13)
+
+- **Best server, found not forced (owner's choice):** after its changes, Boost runs the Regions test for each game in My Games (the AWS data centres as a guide when none is known) and shows the best region with how to pick it in the game. Laggy can't move a game onto a server: matchmaking decides, and forcing it would need a VPN relay or blocking servers, which hard rule 1 bans. Results go into the Regions history like a normal test.
+- **Low-impact extras, kept only if not worse (owner's choice):** Boost also tries the power plan and "no interrupt moderation" on top of the profile tweaks, measures, and turns them back off when the trial verdict is Worse. The power plan is skipped on PCs with a battery. Placebo-risk tweaks stay out of Boost.
+
+## Servers tab: server lock (2026-11-13)
+
+- **Owner's call, against the earlier "found not forced" decision:** the owner wanted eFootball to stay on near servers (Madrid at 25 ms instead of Singapore or Columbus). Hard rule 1 now has one narrow exception for this: Windows Firewall rules, nothing else. Tools that do this with WinDivert (packet interception) stay banned.
+- **Only servers Laggy saw.** The list is the live monitor's learned servers (ETW, UDP peers) for each game. Laggy can't know a game's server list in advance, so a server shows up only after you play on it. "Only this" covers that gap: after each match, newly seen servers are blocked too.
+- **Judged by real ping, not place.** GeoIP put an AWS Global Accelerator address in "Seattle", but it answers in 39 ms from Algeria. The tab pings every server (3 pings, 1 a second) and "Block slower" uses those numbers. Servers that don't answer ping are never blocked by the limit.
+- **UDP only, /24 ranges.** Logins and menus run over TCP, so they keep working. A blocked server takes its /24 with it (servers come in blocks), unless a server you keep is in that /24.
+- **Never during a match.** Blocking the server of the match you're in drops it (and can count as a quit), so a change made while the game runs is saved and applied when the game closes.
+- **A normal catalog tweak (`net.serverlock`).** Capture is empty because the rules are Laggy's own; undo deletes them. The picks are written into the rule's description, so IsApplied knows whether the rules match the current picks.
+
+## Live: game packets (2026-11-13)
+
+- **Real traffic, not ping.** Ping to Google-hosted game servers loses 13-20% of replies at night while UDP lookups to Google lose none, so ping loss alone can't say whether the line drops game data. The live monitor now times every UDP packet between the game and its server through the same ETW session (kernel UDP events, their own timestamps; no contents, nothing opened in the game).
+- **Stall = four missed packets, at least 150 ms.** The normal rate is the match's median packets per second. A gap longer than four packet intervals (never under 150 ms) is a stall the player feels. Seconds with no packet at all (menus, match over) aren't judged.
+- **No opponent filter.** In eFootball's server modes the opponent connects to Konami's server, so their address and connection are never visible; in P2P modes blocking a peer mid-connect means a disconnect penalty. Not built.
+
+## Servers tab: block TCP matches (2026-11-14)
+
+- eFootball can run a match three ways: peer to peer, through a Konami server over UDP, or through a Konami server over TCP. Players report the TCP relay as the laggiest, and block server TCP ports 30000-35000 so matches fall back to UDP (r/eFootball post, 2024, quoting a Telegram group). Not confirmed by Konami, so the ports live in `network-config.json` as `tcpBlock` with `"verified": false` (config version 3).
+- Tweak `net.notcpmatch`: one outbound TCP block rule per exe path in My Games whose name matches the game's exes, named `Laggy_NoTcpMatch`. Owner-approved as a second firewall exception to hard rule 1. Undo deletes the rule.
+- The switch lives on the Servers tab and refuses to change while the game runs, so a TCP match in progress isn't cut.
+- The ports string is checked against a plain port-list pattern before it reaches netsh, because the config is user-editable.
+
+## Live: one session per match (2026-11-14)
+
+- Before, the whole time a game was open was one "match", with one graph, and the server was re-picked every 15 seconds from total packet counts, so the old server of the last match could stay on screen.
+- Now `MatchDetector` reads the game's UDP packet counts per address every 2 seconds. A match starts after 2 checks in a row with at least 20 packets a second to one server, and ends after 5 checks (10 seconds) under 3 a second. Each match gets its own session, graph (time from 0) and server. Between matches there are no pings and the last graph stays on screen, stopped.
+- The thresholds are a first guess: menus and matchmaking probes are expected to stay well under 20 a second, but this was not measured on eFootball yet. The start log line records the server's rate, to tune them.
+- Without ETW (no administrator rights) the old behaviour stays: the whole time the game is open is one match.

@@ -70,8 +70,4 @@ public static class SpikeRules
             .OrderByDescending(t => t.UpMbps / upLimit + t.DownMbps / 20)
             .Select(t => t.Exe).FirstOrDefault();
     }
-
-    /// <summary>The game server: the public address the game exchanged the most UDP packets with (at least 50).</summary>
-    public static System.Net.IPAddress? Server(Dictionary<System.Net.IPAddress, long> peers) =>
-        peers.Where(p => p.Value >= 50).OrderByDescending(p => p.Value).Select(p => p.Key).FirstOrDefault();
 }

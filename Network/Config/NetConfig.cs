@@ -35,6 +35,15 @@ public sealed class GameDef
     public string? Source { get; set; }
     public RegionSource Regions { get; set; } = new();
     public string? HowToPickRegion { get; set; }
+    /// <summary>Server-side TCP ports to block for "Block TCP matches", or null when the game has no such option.</summary>
+    public TcpBlockDef? TcpBlock { get; set; }
+}
+
+public sealed class TcpBlockDef
+{
+    public string Ports { get; set; } = "";
+    public bool Verified { get; set; }
+    public string? Source { get; set; }
 }
 
 public sealed class RegionSource

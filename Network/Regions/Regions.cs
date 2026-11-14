@@ -64,6 +64,15 @@ public static class RegionScore
 
     public static readonly string[] FirstAreas = ["EU", "ME"];
 
+    /// <summary>The best answered region and up to two others within 5 points of it ("about as good"), or null.</summary>
+    public static (RegionResult Best, List<string> Close)? Best(IReadOnlyList<RegionResult> ranked)
+    {
+        var answered = ranked.Where(r => r.Stats.Answered).ToList();
+        if (answered.Count == 0) return null;
+        var best = answered[0];
+        return (best, answered.Skip(1).Where(r => r.Score - best.Score <= 5).Select(r => r.Region.Name).Take(2).ToList());
+    }
+
     public static string AreaName(string area) => area switch
     {
         "EU" => "Europe",
@@ -177,6 +186,25 @@ public sealed class RegionCatalog(Func<NetConfig> config) : IRegionCatalog
 public sealed class RegionTester(IPinger pinger)
 {
     public const int Pings = 10;
+
+    /// <summary>
+    /// A game's full region test, as the Regions tab and Boost run it: the region list (Europe and the Middle East
+    /// only unless <paramref name="allAreas"/>), ranked, and saved to the region history. Empty when there's nothing
+    /// to test; the note says why.
+    /// </summary>
+    public async Task<(List<RegionResult> Ranked, string Note)> RankGameAsync(IRegionCatalog catalog, GameDef game, bool allAreas,
+        IProgress<(int Done, int Total)>? progress, CancellationToken ct)
+    {
+        var (regions, note) = await catalog.ForGameAsync(game, ct).ConfigureAwait(false);
+        if (!allAreas) regions = regions.Where(r => r.Area == "" || RegionScore.FirstAreas.Contains(r.Area)).ToList();
+        if (regions.Count == 0) return ([], note);
+        progress?.Report((0, regions.Count));
+        var at = DateTime.Now;
+        var done = progress == null ? null : new Progress<int>(n => progress.Report((n, regions.Count)));
+        var ranked = await RunAsync(regions, done, ct).ConfigureAwait(false);
+        if (game.Id != Profiles.Generic) await Task.Run(() => RegionHistory.Add(game.Id, at, ranked), ct).ConfigureAwait(false);
+        return (ranked, note);
+    }
 
     public async Task<List<RegionResult>> RunAsync(IReadOnlyList<RegionCandidate> regions, IProgress<int>? done, CancellationToken ct)
     {

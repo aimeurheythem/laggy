@@ -68,14 +68,6 @@ public class SpikeRulesTests
         Assert.Null(SpikeRules.HeavyApp(traffic.Take(2), new HashSet<int> { 10 }, 28));
     }
 
-    [Fact]
-    public void ServerIsBusiestPeerWithEnoughPackets()
-    {
-        var a = IPAddress.Parse("155.133.226.10");
-        var b = IPAddress.Parse("13.248.1.1");
-        Assert.Equal(a, SpikeRules.Server(new() { [a] = 900, [b] = 120 }));
-        Assert.Null(SpikeRules.Server(new() { [a] = 49 }));
-    }
 }
 
 public class PingGraphTests
@@ -120,7 +112,8 @@ public class LiveMonitorTests
         var adapter = NetServices.Adapters.Read();
         if (!adapter.Connected || adapter.GatewayV4 == null) return;
         var games = new FakeGames();
-        var live = new LiveMonitor(games, NetServices.Pinger, new FakeTraffic(), NetServices.Adapters, new NoGeo(), () => NetServices.Config);
+        var traffic = new FakeTraffic { Peer = IPAddress.Parse("34.175.33.36"), PerCall = 120 }; // a match stream: 60 packets a second
+        var live = new LiveMonitor(games, NetServices.Pinger, traffic, NetServices.Adapters, new NoGeo(), () => NetServices.Config);
         NetSettings.Current.LiveEnabled = true;
         try
         {
@@ -130,6 +123,7 @@ public class LiveMonitorTests
             while (DateTime.Now < until && (live.Views.FirstOrDefault()?.All.Count ?? 0) < 3) Thread.Sleep(200);
             var views = live.Views;
             Assert.Equal("Counter-Strike 2", live.Game?.Name);
+            Assert.True(live.InMatch);
             Assert.Equal("Your router", views[0].Name);
             Assert.True(views[0].All.Count >= 3);
             Assert.Equal(views[0].All.Count, views[0].Recent.Count);

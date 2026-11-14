@@ -105,7 +105,13 @@ internal sealed class FakeTraffic : ITrafficMonitor
     public bool Start() => Running = true;
     public void Stop() => Running = false;
     public List<AppTraffic> Sample(string owner) => Next;
-    public Dictionary<IPAddress, long> UdpPeers(IReadOnlyCollection<int> pids) => [];
+    /// <summary>Each UdpPeers call adds PerCall packets for Peer, like a running match stream.</summary>
+    public IPAddress? Peer;
+    public long PerCall;
+    private long _total;
+    public Dictionary<IPAddress, long> UdpPeers(IReadOnlyCollection<int> pids) => Peer == null ? [] : new() { [Peer] = _total += PerCall };
+    public void WatchPeer(IPAddress? peer) { }
+    public PacketFlow TakeFlow() => default;
     public void Dispose() { }
 }
 

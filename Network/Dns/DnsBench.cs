@@ -12,7 +12,7 @@ public sealed record DnsCandidate(string Id, string Name, IReadOnlyList<string> 
 
 /// <summary>
 /// One server's result. Cached = answers it already had (what most lookups are); uncached = a made-up name it has to
-/// ask the domain's own servers about. Score = cached median + half the uncached median + 20 ms per 1% failed.
+/// ask the domain's own servers about. Score = cached median + half the uncached median + 10 ms per 1% failed.
 /// </summary>
 public sealed record DnsResult(DnsCandidate Server, string Address, PingStats Cached, PingStats Uncached, bool V6Works)
 {
@@ -25,9 +25,16 @@ public sealed record DnsResult(DnsCandidate Server, string Address, PingStats Ca
 
 public static class DnsScore
 {
+    /// <summary>
+    /// What a failed lookup costs: Windows waits about a second before it asks again, so each 1% failed adds about
+    /// 10 ms to the average lookup. (It was 20 per 1%, which let one lost lookup out of two dozen outweigh a server
+    /// five times faster.)
+    /// </summary>
+    public const double PerFailPercent = 10;
+
     public static double Of(PingStats cached, PingStats uncached, double failPercent) =>
         !cached.Answered ? double.PositiveInfinity
-        : cached.Median + 0.5 * (uncached.Answered ? uncached.Median : 1000) + 20 * failPercent;
+        : cached.Median + 0.5 * (uncached.Answered ? uncached.Median : 1000) + PerFailPercent * failPercent;
 
     public static List<DnsResult> Rank(IEnumerable<DnsResult> results) =>
         results.OrderBy(r => r.Answered ? 0 : 1).ThenBy(r => r.Score).ThenBy(r => r.Server.Name).ToList();

@@ -73,4 +73,49 @@ public class BoostTests
             BoostRules.LagNote(new Spike(at, "router", 90, 3, SpikeCause.OtherApp, "OneDrive.exe"), at.AddSeconds(1)));
         Assert.Equal("Lag: your PC or Wi-Fi", BoostRules.LagNote(server with { Cause = SpikeCause.Local }, at));
     }
+
+    [Fact]
+    public void Trial_tweaks_skip_the_power_plan_on_battery_and_ones_the_profile_has()
+    {
+        string[] profile = ["gaming.gamemode", "gaming.dvr", "net.nicpower", "net.delivery"];   // the shipped profiles
+        Assert.Equal(["power.plan", "net.interrupts"], BoostRules.TrialTweaks(profile, hasBattery: false));
+        Assert.Equal(["net.interrupts"], BoostRules.TrialTweaks(profile, hasBattery: true));
+        Assert.Equal(["net.interrupts"], BoostRules.TrialTweaks([.. profile, "power.plan"], hasBattery: false));
+        Assert.DoesNotContain("net.nagle", BoostRules.TrialTweaks([], hasBattery: false));   // placebo-risk never
+        Assert.True(BoostRules.KeepTrial(TrialVerdict.Same));
+        Assert.True(BoostRules.KeepTrial(TrialVerdict.NotMeasured));
+        Assert.False(BoostRules.KeepTrial(TrialVerdict.Worse));
+    }
+
+    private static RegionResult Region(string name, string kind, PingStats stats) =>
+        new(new RegionCandidate(name, name, "EU", ["h"], 443, kind, true, null), "1.2.3.4", stats);
+
+    [Fact]
+    public void Best_server_is_the_top_answered_region_with_close_ones_named()
+    {
+        var game = new GameDef { Id = "fortnite", Name = "Fortnite", HowToPickRegion = "Settings > Game" };
+        var ranked = RegionScore.Rank([
+            Region("Paris", "epic", P(40, 1)),
+            Region("London", "epic", P(42, 1)),     // score 44 vs 42: about as good
+            Region("Frankfurt", "epic", P(60, 2)),
+            Region("Silent", "epic", PingStats.None with { Sent = 10 }),
+        ]);
+        var best = BoostRules.BestServer(game, ranked)!;
+        Assert.Equal("Paris", best.Region);
+        Assert.Equal(["London"], best.AboutAsGood);
+        Assert.Equal("Settings > Game", best.HowToPick);
+        Assert.False(best.Approximate);
+        Assert.True(BoostRules.BestServer(game, [Region("eu-west-1", "aws", P(30, 1))])!.Approximate);
+        Assert.Null(BoostRules.BestServer(game, [Region("Silent", "epic", PingStats.None with { Sent = 10 })]));
+    }
+
+    [Fact]
+    public void Server_games_fall_back_to_a_generic_aws_test_when_no_game_is_known()
+    {
+        var config = new NetConfig { Games = [new GameDef { Id = "a", Name = "Game A", Exes = ["a.exe"] }] };
+        Assert.Equal(["a"], BoostRules.Plan(config, [@"C:\a.exe"]).ServerGames.Select(g => g.Id));
+        var generic = BoostRules.Plan(config, [@"C:\x.exe"]).ServerGames.Single();
+        Assert.Equal(Profiles.Generic, generic.Id);
+        Assert.Equal("aws", generic.Regions.Kind);
+    }
 }

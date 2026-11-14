@@ -21,6 +21,9 @@ public sealed class LiveTarget(string name, IPAddress address)
 /// <summary>A copy of one live target for display.</summary>
 public sealed record TargetView(string Name, IPAddress Address, bool Tcp, double? Last, List<(double T, double? Ms)> Recent, List<double?> All);
 
+/// <summary>The game's real packets with the server this match: current rates, typical rate, and every stall (a long gap with no packets arriving).</summary>
+public sealed record PacketView(double InPerSec, double OutPerSec, double MedianInPerSec, double LongestGapMs, IReadOnlyList<(DateTime At, double GapMs)> Stalls);
+
 public sealed class SessionTarget
 {
     public string Name { get; set; } = "";
@@ -41,6 +44,10 @@ public sealed class MatchSession
     public string? ServerPlace { get; set; }
     public List<SessionTarget> Targets { get; set; } = [];
     public List<Spike> Spikes { get; set; } = [];
+    /// <summary>Game packets from the server: typical rate, stalls (long gaps with nothing arriving), longest gap. Null when not measured.</summary>
+    public double? PacketsPerSecond { get; set; }
+    public int Stalls { get; set; }
+    public double? LongestGapMs { get; set; }
     [JsonIgnore] public string? File { get; set; }
     [JsonIgnore] public TimeSpan Length => End - Start;
     public int Count(SpikeCause c) => Spikes.Count(s => s.Cause == c);
@@ -85,18 +92,23 @@ internal static class LearnedServers
 {
     private static string FilePath => Path.Combine(NetPaths.Root, "learned-servers.json");
     private static readonly object Gate = new();
+    private static Dictionary<string, List<LearnedServer>>? _cache;
 
+    private static Dictionary<string, List<LearnedServer>> Load() =>
+        _cache ??= NetJson.Read<Dictionary<string, List<LearnedServer>>>(FilePath) ?? [];
+
+    /// <summary>Every game's servers. Read many times per redraw, so it comes from memory; treat it as read-only.</summary>
     public static Dictionary<string, List<LearnedServer>> All()
     {
-        lock (Gate) return NetJson.Read<Dictionary<string, List<LearnedServer>>>(FilePath) ?? [];
+        lock (Gate) return Load();
     }
 
     public static void Add(string gameId, string address, string? place)
     {
         lock (Gate)
         {
-            var all = NetJson.Read<Dictionary<string, List<LearnedServer>>>(FilePath) ?? [];
-            var list = all.TryGetValue(gameId, out var l) ? l : all[gameId] = [];
+            var all = new Dictionary<string, List<LearnedServer>>(Load());
+            List<LearnedServer> list = all.TryGetValue(gameId, out var l) ? [.. l] : []; // a copy: readers may be enumerating the cached list
             var s = list.FirstOrDefault(x => x.Address == address);
             if (s == null) list.Add(s = new LearnedServer { Address = address });
             s.Place = place ?? s.Place;
@@ -105,14 +117,16 @@ internal static class LearnedServers
             // Keep the 20 most recent per game.
             all[gameId] = list.OrderByDescending(x => x.LastSeen).Take(20).ToList();
             NetJson.Write(FilePath, all);
+            _cache = all;
         }
     }
 }
 
 /// <summary>
-/// Watches matches: pings your router, your ISP's first router and the game server once per second, flags spikes and
-/// names their likely cause. The server comes from ETW (which remote address the game exchanges UDP with); nothing is
-/// read from or sent to the game. Light: three pings per second and a traffic sample every two seconds.
+/// Watches matches: while a game runs, each match is found from ETW packet counts (a steady UDP stream with one server)
+/// and gets its own session, graph and server. During a match it pings your router, your ISP's first router and the game
+/// server once per second, flags spikes and names their likely cause; between matches it only counts packets. Nothing is
+/// read from or sent to the game. Without ETW (no administrator rights) the whole time the game runs is one match.
 /// </summary>
 public sealed class LiveMonitor(IGameDetector games, IPinger pinger, ITrafficMonitor traffic, IAdapterProbe adapters, IGeoIp geo, Func<NetConfig> config)
 {
@@ -124,14 +138,30 @@ public sealed class LiveMonitor(IGameDetector games, IPinger pinger, ITrafficMon
     private MatchSession? _session;
     private LiveTarget? _router, _isp, _server, _internet;
     private bool _etw;
+    private volatile bool _inMatch;
+    private DateTime? _endedAt;
+    private double _t0;
+    private IPAddress? _gateway, _ispHop;
+    private readonly HashSet<IPAddress> _tcpOnly = [];
+    private MatchDetector _detector = new();
     private string? _heavyApp;
     private double _uploadMbps = 20;
+    private readonly List<double> _rates = [];
+    private readonly List<(DateTime At, double GapMs)> _stalls = [];
+    private PacketFlow _flow;
+    private double _longestGap, _medianRate;
     private int _spikeRun;
 
     public event Action? Changed;
+    /// <summary>A watched game closed (its id). Raised on the monitor's thread, after the session is saved.</summary>
+    public event Action<string>? MatchEnded;
     internal SessionStore Sessions { get; } = new();
 
     public RunningGame? Game => _game;
+    /// <summary>True while a match is being watched; false between matches (the graph then shows the last match, stopped).</summary>
+    public bool InMatch => _inMatch;
+    /// <summary>When the last match of this game session ended, or null.</summary>
+    public DateTime? MatchEndedAt => _endedAt;
     public string? ServerPlace => _session?.ServerPlace;
     /// <summary>Why the game server can't be found (no administrator rights), or null.</summary>
     public string? ServerNote { get; private set; }
@@ -159,6 +189,23 @@ public sealed class LiveMonitor(IGameDetector games, IPinger pinger, ITrafficMon
                 return new[] { _router, _isp, ServerUsable ? _server : _internet }.OfType<LiveTarget>()
                     .Select(t => new TargetView(t.Name, t.Address, t.Tcp, t.Last, t.Recent.ToList(), t.All.ToList())).ToList();
         }
+    }
+
+    /// <summary>The game's packets with the server, or null until the server is found (and ETW runs).</summary>
+    public PacketView? Packets
+    {
+        get
+        {
+            lock (_gate)
+                return _server == null || !_etw || _rates.Count == 0 ? null
+                    : new PacketView(_flow.InPerSec, _flow.OutPerSec, _medianRate, _longestGap, _stalls.ToList());
+        }
+    }
+
+    private static double Median(List<double> v)
+    {
+        var s = v.OrderBy(x => x).ToList();
+        return s[s.Count / 2];
     }
 
     public IReadOnlyList<Spike> Spikes
@@ -190,29 +237,31 @@ public sealed class LiveMonitor(IGameDetector games, IPinger pinger, ITrafficMon
         {
             if (!S.LiveEnabled) return;
             var game = games.Find();
-            if (game != null && _game == null) StartMatch(game);
+            if (game != null && _game == null) StartWatching(game);
             else if (game == null && _game != null) StopMatch();
         }
         catch (Exception ex) { Log.Write("Live monitor: " + ex); }
         finally { Monitor.Exit(_life); }
     }
 
-    private void StartMatch(RunningGame game)
+    /// <summary>The game opened: start ETW and the loop. The first match begins when its packets do.</summary>
+    private void StartWatching(RunningGame game)
     {
         var adapter = adapters.Read();
         if (!adapter.Connected) return;
-        var now = DateTime.Now;
+        _gateway = adapter.GatewayV4 is { } gw && IPAddress.TryParse(gw, out var gwIp) ? gwIp : null;
+        _ispHop = FirstIspHop();
         lock (_gate)
         {
             _game = game;
-            _session = new MatchSession { Start = now, Hour = now.Hour, TimeOfDay = Snapshot.PartOfDay(now.Hour), Game = game.Name, GameId = game.Id };
-            _router = adapter.GatewayV4 is { } gw && IPAddress.TryParse(gw, out var gwIp) ? new LiveTarget("Your router", gwIp) { Port = 80 } : null;
-            _isp = FirstIspHop() is { } hop ? new LiveTarget("Your ISP", hop) : null;
-            _server = null;
-            _internet = IPAddress.TryParse(config().RouteTarget, out var far) ? new LiveTarget("Internet (" + far + ")", far) : null;
-            _spikeRun = 0;
+            _session = null;
+            _router = _isp = _server = _internet = null;
+            _inMatch = false;
+            _endedAt = null;
             _heavyApp = null;
+            ResetPackets();
         }
+        _detector = new MatchDetector();
         _uploadMbps = GuardService.MeasuredUpload(NetServices.Snapshots) ?? 20;
         _etw = traffic.Start();
         ServerNote = _etw ? null : traffic.Error;
@@ -242,7 +291,12 @@ public sealed class LiveMonitor(IGameDetector games, IPinger pinger, ITrafficMon
     {
         var clock = Stopwatch.StartNew();
         long second = 0;
-        foreach (var t in Targets) t.Tcp = pinger.Icmp(t.Address, 800) == null && pinger.Icmp(t.Address, 800) == null && pinger.Tcp(t.Address, t.Port, 800) != null;
+        // Targets that ignore ping get a TCP connect instead; checked once per game session.
+        _tcpOnly.Clear();
+        foreach (var (address, port) in new[] { (_gateway, 80), (_ispHop, 443), (InternetAddress(), 443) })
+            if (address != null && pinger.Icmp(address, 800) == null && pinger.Icmp(address, 800) == null && pinger.Tcp(address, port, 800) != null)
+                _tcpOnly.Add(address);
+        if (!_etw) BeginMatch(null, clock.Elapsed.TotalSeconds);
         while (_run)
         {
             second++;
@@ -258,8 +312,17 @@ public sealed class LiveMonitor(IGameDetector games, IPinger pinger, ITrafficMon
         var game = _game;
         if (game == null) return;
         if (_etw && second % 2 == 0)
+        {
             _heavyApp = SpikeRules.HeavyApp(traffic.Sample(nameof(LiveMonitor)), game.Pids.ToHashSet(), _uploadMbps);
-        if (_etw && (second == 10 || second % 15 == 0)) FindServer(game);
+            switch (_detector.Update(traffic.UdpPeers(game.Pids), 2))
+            {
+                case MatchChange.Started: BeginMatch(_detector.Server, t); break;
+                case MatchChange.Ended: EndMatch(); break;
+            }
+        }
+        if (!_inMatch) return; // between matches: no pings, the graph stays as the last match left it
+        if (_etw) CountPackets();
+        t -= _t0;
 
         var targets = Targets;
         var replies = targets.AsParallel().Select(x => x.Tcp ? pinger.Tcp(x.Address, x.Port, 1000) : pinger.Icmp(x.Address, 1000)).ToArray();
@@ -293,22 +356,67 @@ public sealed class LiveMonitor(IGameDetector games, IPinger pinger, ITrafficMon
         Changed?.Invoke();
     }
 
-    private void FindServer(RunningGame game)
+    private void ResetPackets()
     {
-        var server = SpikeRules.Server(traffic.UdpPeers(game.Pids));
-        if (server == null || server.Equals(_server?.Address)) return;
-        var target = new LiveTarget("Game server", server);
-        target.Tcp = false;
+        _rates.Clear();
+        _stalls.Clear();
+        _flow = default;
+        _longestGap = _medianRate = 0;
+    }
+
+    /// <summary>Once a second: the server's packet rate and any stall since the last second. Seconds with no packet at all (menus, match over) don't count.</summary>
+    private void CountPackets()
+    {
+        if (_server == null) return;
+        var f = traffic.TakeFlow();
         lock (_gate)
         {
-            _server = target;
-            if (_session != null)
-            {
-                _session.Server = server.ToString();
-                _session.ServerPlace = null;
-            }
+            _flow = f;
+            if (f.Arrived == 0) return;
+            _rates.Add(f.InPerSec);
+            if (_rates.Count > 7200) _rates.RemoveAt(0);
+            // The typical rate barely moves in a match: re-sorting every 10 seconds is enough.
+            if (_rates.Count <= 10 || _rates.Count % 10 == 0) _medianRate = Median(_rates);
+            // The first seconds fill the 5-second window; judge gaps once the normal rate is known.
+            if (_rates.Count <= 5) return;
+            _longestGap = Math.Max(_longestGap, f.MaxGapMs);
+            if (f.MaxGapMs > PacketClock.StallThreshold(_medianRate)) _stalls.Add((DateTime.Now, f.MaxGapMs));
         }
-        Log.Write($"Live monitor: {game.Name} server is {server}");
+    }
+
+    private IPAddress? InternetAddress() => IPAddress.TryParse(config().RouteTarget, out var far) ? far : null;
+
+    private LiveTarget? NewTarget(string name, IPAddress? address, int port = 443) =>
+        address == null ? null : new LiveTarget(name, address) { Port = port, Tcp = _tcpOnly.Contains(address) };
+
+    /// <summary>A match started (its server, or null without ETW): a new session and a fresh graph that starts at 0.</summary>
+    private void BeginMatch(IPAddress? server, double t)
+    {
+        var game = _game;
+        if (game == null) return;
+        var now = DateTime.Now;
+        lock (_gate)
+        {
+            _session = new MatchSession
+            {
+                Start = now, Hour = now.Hour, TimeOfDay = Snapshot.PartOfDay(now.Hour), Game = game.Name, GameId = game.Id,
+                Server = server?.ToString(),
+            };
+            _router = NewTarget("Your router", _gateway, 80);
+            _isp = NewTarget("Your ISP", _ispHop);
+            _internet = InternetAddress() is { } far ? NewTarget("Internet (" + far + ")", far) : null;
+            _server = server == null ? null : new LiveTarget("Game server", server);
+            _t0 = t;
+            _spikeRun = 0;
+            _heavyApp = null;
+            _endedAt = null;
+            ResetPackets();
+            _inMatch = true;
+        }
+        Changed?.Invoke();
+        if (server == null) return;
+        traffic.WatchPeer(server);
+        Log.Write($"Live monitor: {game.Name} match started, server {server} ({_detector.Rate:0} packets a second)");
         _ = Task.Run(async () =>
         {
             var info = await geo.LookupAsync(server).ConfigureAwait(false);
@@ -319,7 +427,55 @@ public sealed class LiveMonitor(IGameDetector games, IPinger pinger, ITrafficMon
         });
     }
 
-    /// <summary>Ends the match: saves the session (if it lasted a minute) and clears the tray text.</summary>
+    /// <summary>The match's packets stopped: save it and keep its graph on screen, stopped, until the next match.</summary>
+    private void EndMatch()
+    {
+        MatchSession? done;
+        string? gameId;
+        lock (_gate)
+        {
+            if (!_inMatch) return;
+            _inMatch = false;
+            _endedAt = DateTime.Now;
+            gameId = _game?.Id;
+            done = Finish();
+        }
+        traffic.WatchPeer(null);
+        Log.Write($"Live monitor: {done?.Game} match over");
+        Save(done);
+        Tray.SetStatus(_game?.Name);
+        Changed?.Invoke();
+        if (gameId != null) MatchEnded?.Invoke(gameId);
+    }
+
+    /// <summary>Closes the current session with its totals. Caller holds _gate.</summary>
+    private MatchSession? Finish()
+    {
+        var done = _session;
+        if (done == null) return null;
+        done.End = DateTime.Now;
+        done.Targets = new[] { _router, _isp, _server, _internet }.OfType<LiveTarget>()
+            .Where(x => x.All.Count > 0)
+            .Select(x => new SessionTarget { Name = x.Name, Address = x.Address.ToString(), Stats = Stats.Compute(x.All, x.Tcp) }).ToList();
+        if (_rates.Count > 5)
+        {
+            done.PacketsPerSecond = Median(_rates);
+            done.Stalls = _stalls.Count;
+            done.LongestGapMs = _longestGap;
+        }
+        return done;
+    }
+
+    /// <summary>Saves a match that lasted at least a minute.</summary>
+    private void Save(MatchSession? done)
+    {
+        if (done == null || done.Length.TotalSeconds < 60) return;
+        Sessions.Save(done);
+        Log.Write($"Live monitor: {done.Game} session saved ({done.Length.TotalMinutes:0} min, {done.Spikes.Count} spikes" +
+                  (done.PacketsPerSecond is { } pps ? $", game packets {pps:0}/s, {done.Stalls} stalls, longest gap {done.LongestGapMs:0} ms)" : ")"));
+    }
+
+    /// <summary>The game closed: ends the match if one runs (saved if it lasted a minute) and clears the tray text.</summary>
     public void StopMatch()
     {
         lock (_life) StopMatchLocked();
@@ -332,28 +488,24 @@ public sealed class LiveMonitor(IGameDetector games, IPinger pinger, ITrafficMon
         _loop?.Join(3000);
         _loop = null;
         MatchSession? done;
+        string? gameId;
         lock (_gate)
         {
-            done = _session;
-            if (done != null)
-            {
-                done.End = DateTime.Now;
-                done.Targets = new[] { _router, _isp, _server, _internet }.OfType<LiveTarget>()
-                    .Where(x => x.All.Count > 0)
-                    .Select(x => new SessionTarget { Name = x.Name, Address = x.Address.ToString(), Stats = Stats.Compute(x.All, x.Tcp) }).ToList();
-            }
+            gameId = _game?.Id;
+            done = _inMatch ? Finish() : null;
+            _inMatch = false;
+            _endedAt = null;
             _session = null;
+            _router = _isp = _server = _internet = null;
             _game = null;
         }
+        traffic.WatchPeer(null);
         if (_etw) traffic.Stop(); // under _life, so the shared ETW session is released once
         _etw = false;
         Tray.SetStatus(null);
-        if (done != null && done.Length.TotalSeconds >= 60)
-        {
-            Sessions.Save(done);
-            Log.Write($"Live monitor: {done.Game} session saved ({done.Length.TotalMinutes:0} min, {done.Spikes.Count} spikes)");
-        }
+        Save(done);
         Changed?.Invoke();
+        if (gameId != null) MatchEnded?.Invoke(gameId);
     }
 
     public void Stop()

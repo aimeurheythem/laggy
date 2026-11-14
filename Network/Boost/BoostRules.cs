@@ -26,11 +26,41 @@ public sealed class BoostState
     /// <summary>Names of the games whose profiles Boost used.</summary>
     public List<string> Games { get; set; } = [];
 
+    /// <summary>Extra low-impact tweaks Boost tried after the profile ones. The kept ones are also in TweaksTurnedOn.</summary>
+    public List<string> TweaksTried { get; set; } = [];
+    public string? TrialSummary { get; set; }
+
+    /// <summary>The best server region per game, found by pinging the game's regions after the changes.</summary>
+    public List<BoostServer> Servers { get; set; } = [];
+
     public bool ChangedSomething => DnsSetTo != null || TweaksTurnedOn.Count > 0 || GuardTurnedOn || LiveTurnedOn;
 }
 
-/// <summary>The tweaks and Guard limit the games in My Games ask for.</summary>
-public sealed record BoostPlan(IReadOnlyList<string> Tweaks, bool Guard, int LimitPercent, IReadOnlyList<string> Games);
+/// <summary>
+/// The best region Boost found for one game. Laggy can't move a game onto a server (the game's matchmaking decides),
+/// so this is what to pick in the game, or which area suits the line.
+/// </summary>
+public sealed class BoostServer
+{
+    public string Game { get; set; } = "";
+    public string Region { get; set; } = "";
+    public double Median { get; set; }
+    public double Jitter { get; set; }
+    public double Loss { get; set; }
+    /// <summary>Regions within 5 points of the best (as the Regions tab), so any of them is fine.</summary>
+    public List<string> AboutAsGood { get; set; } = [];
+    /// <summary>True when the game doesn't publish servers and AWS data centres stood in.</summary>
+    public bool Approximate { get; set; }
+    public string? HowToPick { get; set; }
+}
+
+/// <summary>The tweaks and Guard limit the games in My Games ask for, and those games.</summary>
+public sealed record BoostPlan(IReadOnlyList<string> Tweaks, bool Guard, int LimitPercent, IReadOnlyList<string> Games, IReadOnlyList<GameDef> GameDefs)
+{
+    /// <summary>The games to find a server for; no known game: AWS data centres as a guide for any online game.</summary>
+    public IReadOnlyList<GameDef> ServerGames => GameDefs.Count > 0 ? GameDefs
+        : [new GameDef { Id = Profiles.Generic, Name = "Online games", Regions = new RegionSource { Kind = "aws" } }];
+}
 
 public static class BoostRules
 {
@@ -79,7 +109,39 @@ public static class BoostRules
         var tweaks = profiles.SelectMany(p => p.Tweaks).Distinct().ToList();
         var guarded = profiles.Where(p => p.Guard).ToList();
         int limit = guarded.Count == 0 ? 75 : Math.Clamp(guarded.Min(p => p.LimitPercent), 50, 95);
-        return new BoostPlan(tweaks, guarded.Count > 0, limit, games.Select(g => g.Name).ToList());
+        return new BoostPlan(tweaks, guarded.Count > 0, limit, games.Select(g => g.Name).ToList(), games);
+    }
+
+    /// <summary>
+    /// The Low-impact network tweaks the profile doesn't already turn on: Boost tries them, then keeps them only if
+    /// ping doesn't get worse. The power plan is skipped on PCs with a battery (it drains it). Placebo-risk tweaks are
+    /// never part of Boost.
+    /// </summary>
+    public static IReadOnlyList<string> TrialTweaks(IEnumerable<string> profileTweaks, bool hasBattery)
+    {
+        var have = profileTweaks.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return NetTweaks.All.Where(t => t.Impact == NetImpact.Low).Select(t => t.Id)
+            .Where(id => !have.Contains(id) && !(hasBattery && id == "power.plan")).ToList();
+    }
+
+    /// <summary>Trial tweaks stay unless the measurement says ping got worse (same or not measured keeps them).</summary>
+    public static bool KeepTrial(TrialVerdict verdict) => verdict != TrialVerdict.Worse;
+
+    /// <summary>The best answered region of a ranked test as Boost shows it, or null when none answered.</summary>
+    public static BoostServer? BestServer(GameDef game, IReadOnlyList<RegionResult> ranked)
+    {
+        if (RegionScore.Best(ranked) is not var (best, close)) return null;
+        return new BoostServer
+        {
+            Game = game.Name,
+            Region = best.Region.Name,
+            Median = best.Stats.Median,
+            Jitter = double.IsNaN(best.Stats.Jitter) ? 0 : best.Stats.Jitter,
+            Loss = best.Stats.LossPercent,
+            AboutAsGood = close,
+            Approximate = best.Region.Kind == "aws",
+            HowToPick = game.HowToPickRegion,
+        };
     }
 
     /// <summary>

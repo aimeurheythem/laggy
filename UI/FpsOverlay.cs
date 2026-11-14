@@ -12,7 +12,8 @@ namespace Laggy;
 /// A small FPS counter in the top-right corner of the main screen, above the game. It's its own window: click-through,
 /// never focused, not in the taskbar. It only shows when a game (or the app in front) is drawing frames. A game in
 /// exclusive fullscreen draws over every window, so there it stays hidden; borderless and "fullscreen optimized"
-/// games show it.
+/// games show it. With the Mac dock on, the reading also goes to the dock (see <see cref="DockFps"/>), which a second
+/// screen keeps showing.
 /// </summary>
 internal sealed class FpsOverlay : Window
 {
@@ -23,7 +24,8 @@ internal sealed class FpsOverlay : Window
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly TextBlock _fps, _unit, _note;
     private readonly StackPanel _card;
-    private long _lastLog;
+    private long _lastLog, _lastDock;
+    private bool _inDock;
 
     /// <summary>Shows or hides the counter to match the setting. Needs administrator rights (ETW).</summary>
     public static void Apply()
@@ -107,8 +109,10 @@ internal sealed class FpsOverlay : Window
         if (r == null || r.Fps < 1 || r.Pid == Environment.ProcessId)
         {
             _card.Visibility = Visibility.Collapsed;
+            ClearDock();
             return;
         }
+        ToDock(r.Fps);
         _fps.Text = r.Fps.ToString("0");
         // White while frames are even; color only speaks up for stutter (amber some, red heavy).
         double steady = r.Low1Fps / Math.Max(1, r.Fps);
@@ -132,8 +136,37 @@ internal sealed class FpsOverlay : Window
         Top = area.Top + 8;
     }
 
+    /// <summary>
+    /// Hands the reading to the Mac dock, about once a second, while the dock is on. The dock draws it inside the
+    /// taskbar, so it stays visible on a second screen when a game in exclusive fullscreen covers this window.
+    /// </summary>
+    private void ToDock(double fps)
+    {
+        if (!Dock.Current.Enabled)
+        {
+            ClearDock();
+            return;
+        }
+        if (Environment.TickCount64 - _lastDock < 1000) return;
+        _lastDock = Environment.TickCount64;
+        try
+        {
+            DockFps.Write(AppPaths.Data, (int)Math.Round(fps));
+            _inDock = true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // the dock is reading it right now; the next second writes again
+    }
+
+    private void ClearDock()
+    {
+        if (!_inDock) return;
+        _inDock = false;
+        DockFps.Clear(AppPaths.Data);
+    }
+
     protected override void OnClosed(EventArgs e)
     {
+        ClearDock();
         _tick.Stop();
         _monitor.Dispose();
         base.OnClosed(e);

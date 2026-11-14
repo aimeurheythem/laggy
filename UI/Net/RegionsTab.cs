@@ -108,23 +108,19 @@ internal sealed class RegionsTab : NetTab
         _status.Text = "Getting the region list…";
         try
         {
-            var (regions, note) = await NetServices.Regions.ForGameAsync(game, _run.Token);
-            if (!S.RegionsAllAreas) regions = regions.Where(r => r.Area == "" || RegionScore.FirstAreas.Contains(r.Area)).ToList();
-            if (regions.Count == 0)
+            var at = DateTime.Now;
+            var progress = new Progress<(int Done, int Total)>(p => _status.Text = p.Done == 0 ? $"Pinging {p.Total} regions…" : $"Pinging {p.Total} regions… {p.Done} done");
+            var (ranked, note) = await NetServices.RegionTester().RankGameAsync(NetServices.Regions, game, S.RegionsAllAreas, progress, _run.Token);
+            if (ranked.Count == 0)
             {
                 _status.Text = note;
                 _status.Foreground = Theme.Critical;
                 return;
             }
-            var progress = new Progress<int>(n => _status.Text = $"Pinging {regions.Count} regions… {n} done");
-            _status.Text = $"Pinging {regions.Count} regions…";
-            var at = DateTime.Now;
-            var ranked = await NetServices.RegionTester().RunAsync(regions, progress, _run.Token);
-            await Task.Run(() => RegionHistory.Add(game.Id, at, ranked));
             Log.Write($"Regions tested for {game.Name}: best " + (ranked.FirstOrDefault(r => r.Stats.Answered)?.Region.Name ?? "none answered"));
             ShowResults(game, ranked, note);
             BuildHistory();
-            _status.Text = $"Done. Tested {regions.Count} regions at {at:HH:mm}.";
+            _status.Text = $"Done. Tested {ranked.Count} regions at {at:HH:mm}.";
         }
         catch (OperationCanceledException)
         {
@@ -147,16 +143,13 @@ internal sealed class RegionsTab : NetTab
     private void ShowResults(GameDef game, List<RegionResult> ranked, string note)
     {
         _results.Children.Clear();
-        var answered = ranked.Where(r => r.Stats.Answered).ToList();
-        if (answered.Count == 0)
+        if (RegionScore.Best(ranked) is not var (best, close))
         {
             _results.Children.Add(Ui.Group(NetUi.Status(NetUi.GlyphWarn, Theme.Caution, "No region answered",
                 "Your connection may be down, or your network blocks ping. Run a Quick check on the Diagnose tab.")));
             return;
         }
 
-        var best = answered[0];
-        var close = answered.Skip(1).Where(r => r.Score - best.Score <= 5).Select(r => r.Region.Name).Take(2).ToList();
         string verdict = $"{NetUi.Ms(best.Stats.Median)} median, {NetUi.Ms(best.Stats.Jitter)} jitter, {NetUi.Pct(best.Stats.LossPercent)} lost." +
             (close.Count > 0 ? $" {string.Join(" and ", close)} {(close.Count == 1 ? "is" : "are")} about as good (within 5 points), so any of them is fine." : "");
         var bestRows = new List<UIElement>
