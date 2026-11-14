@@ -146,15 +146,33 @@ internal sealed class ServersTab : NetTab
         block.IsEnabled = _pinging == null && _pings.Values.Any(v => v != null);
         rows.Add(Ui.Row("Block slow servers", "Blocks every server slower than the limit, measured just now. Servers that don't answer ping are left alone.",
             Ui.Line(Ui.Segmented(Limits, _limit, v => _limit = v), Spaced(block)), ""));
+        if (RegionLock.Supported(game)) rows.Add(RegionRow(game));
         if (TcpMatchBlock.Supported(game)) rows.Add(TcpRow(game));
         _state.Children.Add(Ui.Group(rows));
     }
 
-    /// <summary>Block TCP matches (net.notcpmatch): one switch, only flipped with the game closed so a TCP match in progress isn't cut.</summary>
+    /// <summary>Region lock (net.regionlock): every Google Cloud region but the allowed one is blocked for the game's exe.</summary>
+    private static UIElement RegionRow(GameDef game)
+    {
+        var def = game.RegionLock!;
+        return FirewallRow(game, RegionLock.TweakId, $"Only {def.Name} servers",
+            $"Blocks {game.Name}'s UDP to every Google Cloud region except {def.Name}, from Google's published list of server ranges (downloaded when you turn it on). Matches can only run in {def.Name}, from the first one. Logins and menus keep working. If no opponent fits, finding a match takes longer.",
+            "Turning this on during a match could drop it.");
+    }
+
+    /// <summary>Block TCP matches (net.notcpmatch): only flipped with the game closed so a TCP match in progress isn't cut.</summary>
     private static UIElement TcpRow(GameDef game)
     {
-        var vm = Hub.Find(TcpMatchBlock.TweakId);
-        bool found = TcpMatchBlock.Targets().Count > 0;
+        return FirewallRow(game, TcpMatchBlock.TweakId, "Block TCP matches",
+            $"{game.Name} has a TCP relay mode that players call the laggiest. This blocks its TCP to server ports {game.TcpBlock!.Ports} with a firewall rule (Laggy_NoTcpMatch), so matches use UDP. Ports reported by players, not confirmed by Konami.",
+            "Changing this during a match could drop it if the match runs over TCP.");
+    }
+
+    /// <summary>A per-exe firewall tweak's row. Its switch needs the game in My Games and refuses to change while the game runs.</summary>
+    private static UIElement FirewallRow(GameDef game, string tweakId, string title, string body, string whyClose)
+    {
+        bool found = game.PathsIn(AppSettings.Current.Games).Any();
+        var vm = Hub.Find(tweakId);
         System.Windows.Controls.Primitives.ToggleButton? sw = null;
         sw = Ui.Switch(vm?.IsOn == true, async on =>
         {
@@ -162,7 +180,7 @@ internal sealed class ServersTab : NetTab
             if (NetServices.Games.Find()?.Id == game.Id)
             {
                 sw!.IsChecked = vm.IsOn;
-                Dialog.Info($"Close {game.Name} first", "Changing this during a match could drop it if the match runs over TCP.");
+                Dialog.Info($"Close {game.Name} first", whyClose);
                 return;
             }
             sw!.IsEnabled = false;
@@ -171,11 +189,7 @@ internal sealed class ServersTab : NetTab
             sw.IsEnabled = true;
         });
         sw.IsEnabled = vm != null && found && !TweakEngine.ReadOnly;
-        return Ui.Row("Block TCP matches",
-            found
-                ? $"{game.Name} has a TCP relay mode that players call the laggiest. This blocks its TCP to server ports {game.TcpBlock!.Ports} with a firewall rule (Laggy_NoTcpMatch), so matches use UDP. Ports reported by players, not confirmed by Konami."
-                : $"Add {game.Name} in My Games first: the firewall rule needs the path of its exe.",
-            Ui.LabeledSwitch(sw), "");
+        return Ui.Row(title, found ? body : $"Add {game.Name} in My Games first: the firewall rule needs the path of its exe.", Ui.LabeledSwitch(sw), "");
     }
 
     private void BuildList()

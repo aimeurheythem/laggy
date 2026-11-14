@@ -2,7 +2,7 @@
   // Laggy network optimizer settings. Edit freely; Laggy reads this file when it starts.
   // "verified": true means the value was confirmed live (2026-11-12) or from the publisher.
   // "verified": false means it could not be confirmed and may be wrong: check it before relying on it.
-  "version": 3,
+  "version": 4,
 
   "games": [
     {
@@ -34,7 +34,8 @@
       "verified": true, "source": "Found at steamapps\\common\\eFootball\\eFootball\\Binaries\\Win64\\eFootball.exe",
       "regions": { "kind": "aws" },
       "howToPickRegion": "eFootball picks the server automatically. Laggy's ranking shows which nearby data centre suits your connection best.",
-      "tcpBlock": { "ports": "30000-35000", "verified": false, "source": "r/eFootball post (2024) quoting a Telegram group: matches over Konami's TCP relay use server ports 30000-35000. Not confirmed by Konami." }
+      "tcpBlock": { "ports": "30000-35000", "verified": false, "source": "r/eFootball post (2024) quoting a Telegram group: matches over Konami's TCP relay use server ports 30000-35000. Not confirmed by Konami." },
+      "regionLock": { "allow": ["europe-southwest1"], "name": "Madrid", "verified": false, "source": "Google Cloud's europe-southwest1 region is Madrid (Google's region list). Every eFootball match server Laggy saw on this PC (2026-11-13/14) was on Google Cloud, the Madrid ones in 34.175.0.0/16; addresses seen on Amazon (AWS) looked like matchmaking probes and are not blocked. That Konami runs its match servers only on Google Cloud is not confirmed." }
     }
   ],
 

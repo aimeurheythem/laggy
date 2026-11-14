@@ -20,8 +20,7 @@ public static class TcpMatchBlock
     internal static List<(string Program, string Ports)> Targets(IEnumerable<GameDef> games, IEnumerable<string> paths) =>
         [.. from g in games
             where Supported(g)
-            from p in paths
-            where g.Exes.Contains(Path.GetFileName(p), StringComparer.OrdinalIgnoreCase)
+            from p in g.PathsIn(paths)
             select (p, g.TcpBlock!.Ports)];
 
     /// <summary>The config is user-editable, so only plain port lists ("30000-35000", "80,443") reach netsh.</summary>
@@ -46,9 +45,7 @@ public sealed class TcpMatchBlockChange(Func<IReadOnlyList<(string Program, stri
     public void Apply()
     {
         var want = targets();
-        if (want.Count == 0) throw new InvalidOperationException("Add the game in My Games first, so Laggy knows where its exe is.");
-        if (NetServices.Games.Find() is { } game && NetServices.Config.Game(game.Id) is { } def && TcpMatchBlock.Supported(def))
-            throw new InvalidOperationException($"Close {game.Name} first: changing this during a match could drop it.");
+        FirewallRule.RequireReady(want.Count, TcpMatchBlock.Supported);
         string description = Describe(want);
         FirewallRule.Replace(TcpMatchBlock.RuleName, want.Select(t => Command(t.Program, t.Ports, description)));
     }

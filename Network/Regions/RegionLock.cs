@@ -1,0 +1,221 @@
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace Laggy.Net;
+
+/// <summary>
+/// Region lock: Windows Firewall rules (Laggy_RegionLock) that block a game's outgoing UDP to every Google Cloud region
+/// except the ones in its config entry (eFootball: europe-southwest1, Madrid). The ranges come from Google's published
+/// list, so the lock works from the first match, before Laggy has seen any server. Scoped to the game's exe from My
+/// Games; logins and menus (TCP) and Google's global addresses are left alone. Turning the tweak off deletes the rules.
+/// </summary>
+public static class RegionLock
+{
+    public const string TweakId = "net.regionlock";
+    public const string RuleName = "Laggy_RegionLock";
+    /// <summary>Google's own list of Google Cloud address ranges per region.</summary>
+    public const string ListUrl = "https://www.gstatic.com/ipranges/cloud.json";
+    /// <summary>Ranges per firewall rule, so no netsh command line gets near its length limit.</summary>
+    internal const int PerRule = 100;
+
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
+
+    internal static string CachePath => Path.Combine(NetPaths.Root, "gcp-ranges.json");
+
+    /// <summary>The config is user-editable, so only plain region ids and names reach netsh.</summary>
+    public static bool Supported(GameDef game) =>
+        game.RegionLock is { Allow.Count: > 0 } r && r.Allow.All(a => Regex.IsMatch(a, "^[a-z0-9-]{1,40}$"))
+        && Regex.IsMatch(r.Name, "^[A-Za-z0-9 ,()-]{1,40}$");
+
+    /// <summary>The exe paths from My Games for every game whose config entry has a region lock.</summary>
+    public static List<(string Program, RegionLockDef Lock)> Targets() =>
+        Targets(NetServices.Config.Games, AppSettings.Current.Games);
+
+    internal static List<(string Program, RegionLockDef Lock)> Targets(IEnumerable<GameDef> games, IEnumerable<string> paths) =>
+        [.. from g in games
+            where Supported(g)
+            from p in g.PathsIn(paths)
+            select (p, g.RegionLock!)];
+
+    /// <summary>Google's list as saved on the last turn-on, or null when it was never downloaded.</summary>
+    private static string? Cached()
+    {
+        try { return File.Exists(CachePath) ? File.ReadAllText(CachePath) : null; }
+        catch (IOException) { return null; }
+    }
+
+    /// <summary>A fresh copy of Google's list (saved for next time), or the saved one when Google can't be reached.</summary>
+    internal static (string Token, List<(string Scope, string Prefix)> Prefixes) Download()
+    {
+        string json;
+        (string, List<(string, string)>) list;
+        try
+        {
+            json = Http.GetStringAsync(ListUrl).GetAwaiter().GetResult();
+            list = Parse(json); // don't overwrite a good copy with something unreadable
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidDataException)
+        {
+            return Parse(Cached() ?? throw new InvalidOperationException("Couldn't download Google's list of server ranges. Check your connection and try again."));
+        }
+        try { File.WriteAllText(CachePath, json); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException("Couldn't save Google's list of server ranges: " + ex.Message);
+        }
+        return list;
+    }
+
+    private static (DateTime Stamp, string? Token) _cachedToken;
+
+    /// <summary>The saved list's version stamp, read again only when the file changes (the On/Off check runs often).</summary>
+    internal static string? CachedToken()
+    {
+        try
+        {
+            if (!File.Exists(CachePath)) return null;
+            var stamp = File.GetLastWriteTimeUtc(CachePath);
+            if (_cachedToken.Stamp != stamp) _cachedToken = (stamp, Token(File.ReadAllText(CachePath)));
+            return _cachedToken.Token;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
+    }
+
+    /// <summary>The list's version stamp alone.</summary>
+    internal static string Token(string json)
+    {
+        using var doc = Read(json);
+        return Token(doc.RootElement, json);
+    }
+
+    /// <summary>Google's list: the version stamp and every IPv4 prefix with its region. Anything unreadable is InvalidDataException.</summary>
+    internal static (string Token, List<(string Scope, string Prefix)> Prefixes) Parse(string json)
+    {
+        using var doc = Read(json);
+        var root = doc.RootElement;
+        var list = new List<(string, string)>();
+        if (!root.TryGetProperty("prefixes", out var prefixes) || prefixes.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("Google's list has no prefixes.");
+        foreach (var p in prefixes.EnumerateArray())
+            if (p.TryGetProperty("ipv4Prefix", out var v4) && p.TryGetProperty("scope", out var s) && v4.GetString() is { } prefix && s.GetString() is { } scope)
+                list.Add((scope, prefix));
+        if (list.Count == 0) throw new InvalidDataException("Google's list has no IPv4 ranges.");
+        return (Token(root, json), list);
+    }
+
+    private static JsonDocument Read(string json)
+    {
+        try
+        {
+            var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object) return doc;
+            doc.Dispose();
+        }
+        catch (JsonException) { }
+        throw new InvalidDataException("Google's list isn't readable JSON.");
+    }
+
+    /// <summary>syncToken goes into a netsh argument, so it must be digits; anything else is replaced by a hash of the list.</summary>
+    private static string Token(JsonElement root, string json)
+    {
+        var token = root.TryGetProperty("syncToken", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() ?? "" : "";
+        return Regex.IsMatch(token, @"^\d{1,20}$")
+            ? token
+            : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(json)))[..16];
+    }
+
+    /// <summary>
+    /// The ranges to block: every region's prefixes except the allowed regions and "global", merged into as few
+    /// "first-last" ranges as possible, minus anything the allowed regions cover. Throws when an allowed region isn't
+    /// in the list (a typo or a renamed region would otherwise block it too).
+    /// </summary>
+    internal static List<string> Blocked(IReadOnlyList<(string Scope, string Prefix)> prefixes, IReadOnlyCollection<string> allow)
+    {
+        foreach (var a in allow)
+            if (!prefixes.Any(p => p.Scope.Equals(a, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException($"Google's list has no region named \"{a}\". Check regionLock in Laggy's network config.");
+        bool Allowed(string scope) => scope.Equals("global", StringComparison.OrdinalIgnoreCase) || allow.Contains(scope, StringComparer.OrdinalIgnoreCase);
+
+        var block = Merge(prefixes.Where(p => !Allowed(p.Scope)).Select(p => Cidr(p.Prefix)).OfType<(uint, uint)>());
+        var keep = Merge(prefixes.Where(p => Allowed(p.Scope)).Select(p => Cidr(p.Prefix)).OfType<(uint, uint)>());
+        return [.. Subtract(block, keep).Select(r => r.First == r.Last ? Ip(r.First) : Ip(r.First) + "-" + Ip(r.Last))];
+    }
+
+    /// <summary>A prefix like "34.175.0.0/16" as its first and last address, or null when it isn't valid IPv4.</summary>
+    internal static (uint First, uint Last)? Cidr(string prefix)
+    {
+        var parts = prefix.Split('/');
+        if (parts.Length != 2 || !IPAddress.TryParse(parts[0], out var ip) || ip.AddressFamily != AddressFamily.InterNetwork
+            || !int.TryParse(parts[1], out int bits) || bits is < 8 or > 32) return null;
+        var b = ip.GetAddressBytes();
+        uint first = (uint)(b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3]);
+        uint mask = bits == 32 ? uint.MaxValue : ~(uint.MaxValue >> bits);
+        first &= mask;
+        return (first, first | ~mask);
+    }
+
+    private static List<(uint First, uint Last)> Merge(IEnumerable<(uint First, uint Last)> ranges)
+    {
+        var merged = new List<(uint First, uint Last)>();
+        foreach (var r in ranges.OrderBy(r => r.First))
+        {
+            if (merged.Count > 0 && (ulong)merged[^1].Last + 1 >= r.First)
+                merged[^1] = (merged[^1].First, Math.Max(merged[^1].Last, r.Last));
+            else merged.Add(r);
+        }
+        return merged;
+    }
+
+    private static IEnumerable<(uint First, uint Last)> Subtract(List<(uint First, uint Last)> block, List<(uint First, uint Last)> keep)
+    {
+        foreach (var (first, last) in block)
+        {
+            ulong start = first;
+            foreach (var k in keep.Where(k => k.Last >= first && k.First <= last))
+            {
+                if (k.First > start) yield return ((uint)start, k.First - 1);
+                start = (ulong)k.Last + 1;
+            }
+            if (start <= last) yield return ((uint)start, last);
+        }
+    }
+
+    private static string Ip(uint v) => $"{v >> 24}.{(v >> 16) & 255}.{(v >> 8) & 255}.{v & 255}";
+
+    /// <summary>The rule description: what is allowed, which copy of Google's list, and for which exe. IsApplied compares it.</summary>
+    internal static string Describe(RegionLockDef def, string token, string program) =>
+        $"Laggy region lock: only {def.Name} ({string.Join(",", def.Allow)}), Google list {token}, {program}";
+}
+
+/// <summary>Creates or deletes the Laggy_RegionLock rules. Nothing existed before, so the backup is empty and undo deletes them.</summary>
+public sealed class RegionLockChange(Func<IReadOnlyList<(string Program, RegionLockDef Lock)>> targets) : IChange
+{
+    /// <summary>On when every target exe has its rules for the saved copy of Google's list (read from disk, no download).</summary>
+    public bool IsApplied()
+    {
+        var want = targets();
+        if (want.Count == 0 || RegionLock.CachedToken() is not { } token) return false;
+        return FirewallRule.HasAll(RegionLock.RuleName, [.. want.Select(t => RegionLock.Describe(t.Lock, token, t.Program))]);
+    }
+
+    public JsonNode? Capture() => null;
+
+    public void Apply()
+    {
+        var want = targets();
+        FirewallRule.RequireReady(want.Count, RegionLock.Supported);
+        var (token, prefixes) = RegionLock.Download();
+        FirewallRule.Replace(RegionLock.RuleName, want.SelectMany(t => Commands(t.Program, RegionLock.Blocked(prefixes, t.Lock.Allow), RegionLock.Describe(t.Lock, token, t.Program))));
+    }
+
+    public void Restore(JsonNode? saved) => FirewallRule.Delete(RegionLock.RuleName);
+
+    /// <summary>One outgoing UDP block rule per <see cref="RegionLock.PerRule"/> ranges, all for this exe only.</summary>
+    internal static IEnumerable<string> Commands(string program, IReadOnlyList<string> ranges, string description) =>
+        ranges.Chunk(RegionLock.PerRule).Select(chunk =>
+            $"advfirewall firewall add rule name=\"{RegionLock.RuleName}\" dir=out action=block protocol=UDP remoteip={string.Join(",", chunk)} program=\"{program}\" description=\"{description}\"");
+}

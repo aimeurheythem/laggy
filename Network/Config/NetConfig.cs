@@ -37,6 +37,22 @@ public sealed class GameDef
     public string? HowToPickRegion { get; set; }
     /// <summary>Server-side TCP ports to block for "Block TCP matches", or null when the game has no such option.</summary>
     public TcpBlockDef? TcpBlock { get; set; }
+    /// <summary>Google Cloud regions to allow for "Region lock" (every other region gets blocked), or null when the game has none.</summary>
+    public RegionLockDef? RegionLock { get; set; }
+
+    /// <summary>The paths in My Games whose file name is one of this game's exes.</summary>
+    public IEnumerable<string> PathsIn(IEnumerable<string> myGames) =>
+        myGames.Where(p => Exes.Contains(Path.GetFileName(p), StringComparer.OrdinalIgnoreCase));
+}
+
+public sealed class RegionLockDef
+{
+    /// <summary>Region ids as Google's list names them, e.g. europe-southwest1.</summary>
+    public List<string> Allow { get; set; } = [];
+    /// <summary>The name shown for them, e.g. Madrid.</summary>
+    public string Name { get; set; } = "";
+    public bool Verified { get; set; }
+    public string? Source { get; set; }
 }
 
 public sealed class TcpBlockDef

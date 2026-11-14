@@ -123,10 +123,26 @@ internal static class FirewallRule
     /// True when a rule with this name exists and carries exactly this description. Matched as the end of an output line,
     /// so it works whatever language Windows prints the "Description" label in.
     /// </summary>
-    public static bool Has(string name, string description)
+    public static bool Has(string name, string description) => HasAll(name, [description]);
+
+    /// <summary>True when rules with this name carry every one of these descriptions (one netsh run for all of them).</summary>
+    public static bool HasAll(string name, IReadOnlyCollection<string> descriptions)
     {
         var (code, output) = Shell.Run(Netsh, $"advfirewall firewall show rule name=\"{name}\" verbose", 15_000);
-        return code == 0 && output.Split('\n').Any(l => l.TrimEnd().EndsWith(description, StringComparison.Ordinal));
+        if (code != 0) return false;
+        var lines = output.Split('\n').Select(l => l.TrimEnd()).ToList();
+        return descriptions.All(d => lines.Any(l => l.EndsWith(d, StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// The checks before a per-exe rule goes in: the game is in My Games (the rule needs its exe path), and a game that
+    /// uses the rule isn't running (changing it mid-match could drop the match).
+    /// </summary>
+    public static void RequireReady(int targets, Func<GameDef, bool> uses)
+    {
+        if (targets == 0) throw new InvalidOperationException("Add the game in My Games first, so Laggy knows where its exe is.");
+        if (NetServices.Games.Find() is { } game && NetServices.Config.Game(game.Id) is { } def && uses(def))
+            throw new InvalidOperationException($"Close {game.Name} first: changing this during a match could drop it.");
     }
 
     /// <summary>Deletes every rule with this name; "no rules match" when there are none is fine.</summary>

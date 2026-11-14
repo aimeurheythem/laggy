@@ -227,3 +227,12 @@ What was chosen and why, one or two lines each. Newest decisions are added at th
 - Now `MatchDetector` reads the game's UDP packet counts per address every 2 seconds. A match starts after 2 checks in a row with at least 20 packets a second to one server, and ends after 5 checks (10 seconds) under 3 a second. Each match gets its own session, graph (time from 0) and server. Between matches there are no pings and the last graph stays on screen, stopped.
 - The thresholds are a first guess: menus and matchmaking probes are expected to stay well under 20 a second, but this was not measured on eFootball yet. The start log line records the server's rate, to tune them.
 - Without ETW (no administrator rights) the old behaviour stays: the whole time the game is open is one match.
+
+## Servers tab: region lock (2026-11-14)
+
+- Goal: every eFootball match on the closest server (Madrid, about 28 ms here, against 52 ms for Turin), from the first match. The server lock only blocks servers Laggy has already seen, so each new far server cost one bad match.
+- How: `net.regionlock` downloads Google's published list (www.gstatic.com/ipranges/cloud.json) when turned on, and adds `Laggy_RegionLock` rules that block eFootball.exe's outgoing UDP to every Google Cloud region except `regionLock.allow` (europe-southwest1). Ranges are merged (about 490), 100 per rule. Only outgoing is blocked: replies are stateful, so nothing comes in without it.
+- Left alone on purpose: TCP (logins, menus, store), Google's `global` scope (shared load balancers), every non-Google address. The Amazon addresses seen in matches (Tokyo, and 166.117.x, which is AWS Global Accelerator) look like matchmaking probes; blocking them could break matchmaking itself.
+- The saved copy of the list (Network\gcp-ranges.json) stamps the rule description with its syncToken, so the switch reads On only for rules built from that copy. If Google can't be reached, the saved copy is used.
+- Unverified: that Konami runs match servers only on Google Cloud. If a match still lands outside Madrid with the lock on, the Live tab shows the server; that is the evidence to extend the lock to AWS.
+

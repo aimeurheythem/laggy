@@ -327,6 +327,14 @@ internal static class Catalog
         },
         new()
         {
+            Id = Net.RegionLock.TweakId, Category = Category.Network, Level = Level.Situational, Impact = Impact.None,
+            Title = "eFootball: region lock",
+            Description = "Windows Firewall rules named Laggy_RegionLock block eFootball's outgoing UDP to every Google Cloud region except the ones in Laggy's network config (regionLock, Madrid), using Google's published list of address ranges. Matches can then only run on the allowed region's servers, from the first match. Scoped to eFootball's exe; logins and menus (TCP) are not touched. Nothing inside the game is touched.",
+            Warning = "If no opponent fits the allowed region, finding a match takes longer or fails. Servers outside Google Cloud are not blocked. Turn it off to undo.",
+            Changes = [new Net.RegionLockChange(Net.RegionLock.Targets)],
+        },
+        new()
+        {
             Id = "net.delivery", Category = Category.Network, Impact = Impact.Low,
             Title = "No uploading updates to other PCs",
             Description = "Windows stops using your upload bandwidth to send updates to strangers' PCs over the internet (Delivery Optimization).",
