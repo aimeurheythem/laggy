@@ -139,6 +139,35 @@ public class LiveMonitorTests
         }
     }
 
+    [Fact]
+    public void Follows_the_game_when_it_restarts_under_a_new_process_id()
+    {
+        var adapter = NetServices.Adapters.Read();
+        if (!adapter.Connected || adapter.GatewayV4 == null) return;
+        var games = new FakeGames();
+        // The match stream belongs to the second process only, like eFootball restarting itself at launch.
+        var traffic = new FakeTraffic { Peer = IPAddress.Parse("34.175.33.36"), PerCall = 120, Pid = 2 };
+        var live = new LiveMonitor(games, NetServices.Pinger, traffic, NetServices.Adapters, new NoGeo(), () => NetServices.Config);
+        NetSettings.Current.LiveEnabled = true;
+        try
+        {
+            live.Apply();
+            games.Running = new RunningGame("efootball", "eFootball", "eFootball.exe", [1], true);
+            var until = DateTime.Now.AddSeconds(5);
+            while (DateTime.Now < until && live.Game == null) Thread.Sleep(100);
+            Assert.NotNull(live.Game);
+            games.Running = new RunningGame("efootball", "eFootball", "eFootball.exe", [2], true);
+            until = DateTime.Now.AddSeconds(25);
+            while (DateTime.Now < until && !live.InMatch) Thread.Sleep(200);
+            Assert.True(live.InMatch);
+        }
+        finally
+        {
+            NetSettings.Current.LiveEnabled = false;
+            live.Stop();
+        }
+    }
+
     private sealed class NoGeo : IGeoIp
     {
         public Task<GeoInfo?> LookupAsync(IPAddress ip) => Task.FromResult<GeoInfo?>(null);

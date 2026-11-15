@@ -25,6 +25,13 @@
     <!-- The taskbar plugin is its own project (it runs inside Explorer), built and copied to Dock\ below. -->
     <Compile Remove="DockTap\**" />
     <None Remove="DockTap\**" />
+    <!-- The installer is its own project (build-installer.ps1). -->
+    <Compile Remove="Setup\**" />
+    <None Remove="Setup\**" />
+    <EmbeddedResource Remove="Setup\**" />
+    <Page Remove="Setup\**" />
+    <Compile Remove="artifacts\**" />
+    <None Remove="artifacts\**" />
     <!-- Unit tests are their own project. -->
     <Compile Remove="Laggy.Tests\**" />
     <None Remove="Laggy.Tests\**" />

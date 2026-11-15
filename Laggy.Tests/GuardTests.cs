@@ -109,7 +109,10 @@ internal sealed class FakeTraffic : ITrafficMonitor
     public IPAddress? Peer;
     public long PerCall;
     private long _total;
-    public Dictionary<IPAddress, long> UdpPeers(IReadOnlyCollection<int> pids) => Peer == null ? [] : new() { [Peer] = _total += PerCall };
+    /// <summary>When set, the stream belongs to this process id only.</summary>
+    public int? Pid;
+    public Dictionary<IPAddress, long> UdpPeers(IReadOnlyCollection<int> pids) =>
+        Peer == null || (Pid is { } p && !pids.Contains(p)) ? [] : new() { [Peer] = _total += PerCall };
     public void WatchPeer(IPAddress? peer) { }
     public PacketFlow TakeFlow() => default;
     public void Dispose() { }

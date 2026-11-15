@@ -15,12 +15,12 @@ public sealed class MatchDetector
     public const double StartRate = 20;
     /// <summary>Below this the match is over (the server stopped sending).</summary>
     public const double EndRate = 3;
-    /// <summary>Checks in a row (one every 2 seconds): about 4 seconds to start, 10 seconds of quiet to end.</summary>
-    public const int StartChecks = 2, EndChecks = 5;
+    /// <summary>Seconds of a steady stream before it counts as a match (short enough to show the server on the accept screen), and of quiet before it's over.</summary>
+    public const double StartSeconds = 3, EndSeconds = 10;
 
     private Dictionary<IPAddress, long> _last = [];
     private IPAddress? _candidate;
-    private int _hits, _quiet;
+    private double _busy, _quiet;
 
     /// <summary>The current match's server, or null between matches.</summary>
     public IPAddress? Server { get; private set; }
@@ -44,22 +44,22 @@ public sealed class MatchDetector
             if (top == null)
             {
                 _candidate = null;
-                _hits = 0;
+                _busy = 0;
                 return MatchChange.None;
             }
-            _hits = top.Equals(_candidate) ? _hits + 1 : 1;
+            _busy = top.Equals(_candidate) ? _busy + seconds : seconds;
             _candidate = top;
-            if (_hits < StartChecks) return MatchChange.None;
+            if (_busy < StartSeconds) return MatchChange.None;
             Server = top;
             Rate = rates[top];
             _candidate = null;
-            _hits = _quiet = 0;
+            _busy = _quiet = 0;
             return MatchChange.Started;
         }
 
         Rate = rates.GetValueOrDefault(Server);
-        _quiet = Rate < EndRate ? _quiet + 1 : 0;
-        if (_quiet < EndChecks) return MatchChange.None;
+        _quiet = Rate < EndRate ? _quiet + seconds : 0;
+        if (_quiet < EndSeconds) return MatchChange.None;
         Server = null;
         _quiet = 0;
         return MatchChange.Ended;

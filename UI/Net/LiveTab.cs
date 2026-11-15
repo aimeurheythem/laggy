@@ -68,6 +68,25 @@ internal sealed class LiveTab : NetTab
         _settings.Children.Add(Ui.Note("Light: three pings per second, no overlay, nothing inside the game. Finding the game server uses Windows' event tracing, which needs administrator rights; the router and ISP lines work without it."));
     }
 
+    /// <summary>
+    /// The match server's city, big, from the moment Live sees the match (about 3 seconds in, while the game's accept
+    /// screen is still up): green in the game's preferred region (eFootball: Madrid), amber anywhere else.
+    /// </summary>
+    private static UIElement ServerBanner(RunningGame game, string address, string? place)
+    {
+        var (preferred, inIt) = NetUi.ServerRegion(game.Id, place);
+        var color = inIt switch { true => Theme.Good, false => Theme.Caution, null => Theme.Fg };
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+        panel.Children.Add(new TextBlock { Text = "Match server", FontFamily = Theme.Display, FontSize = 13, Foreground = Theme.Sub });
+        panel.Children.Add(new TextBlock { Text = place ?? "Finding the city…", FontFamily = Theme.Display, FontSize = 30, FontWeight = FontWeights.SemiBold, Foreground = color, TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock
+        {
+            Text = address + inIt switch { true => $"  ·  in {preferred}", false => $"  ·  not {preferred}", null => "" },
+            FontFamily = Theme.Display, FontSize = 13, Foreground = Theme.Sub,
+        });
+        return panel;
+    }
+
     private void BuildNow()
     {
         _lastDraw = DateTime.Now;
@@ -82,6 +101,7 @@ internal sealed class LiveTab : NetTab
             return;
         }
 
+        if (Live.InMatch && Live.ServerAddress is { } address) _now.Children.Add(ServerBanner(game, address, Live.ServerPlace));
         var targets = Live.Views;
         var main = targets.LastOrDefault();
         var rows = new List<UIElement>();
@@ -99,7 +119,7 @@ internal sealed class LiveTab : NetTab
             }
         }
         string serverLine = Live.ServerNote != null ? "Game server unknown: " + Live.ServerNote
-            : Live.ServerSilent ? "The game server doesn't answer ping, so the graph uses the internet target instead."
+            : Live.ServerSilent ? $"The game server {Live.ServerAddress}{(Live.ServerPlace is { } sp ? " (" + sp + ")" : "")} doesn't answer ping, so its delay can't be measured. The graph shows the internet target instead: that ms is not your ping to the game. Game packets below show if the match itself stalls."
             : targets.Any(t => t.Name == "Game server") ? $"Game server {targets.First(t => t.Name == "Game server").Address}" + (Live.ServerPlace is { } p ? ", " + p : "")
             : "Game server unknown.";
         if (Live.InMatch) rows.Add(NetUi.Status(NetUi.GlyphOk, Theme.Good, $"Watching {game.Name}", serverLine));

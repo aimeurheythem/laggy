@@ -22,6 +22,16 @@ internal abstract class NetTab
 /// <summary>Table rows and measurement text for the network tabs, in the same grouped-row language as the rest of Laggy.</summary>
 internal static class NetUi
 {
+    /// <summary>
+    /// The region a game's config prefers (eFootball: Madrid), and whether the match server's city is in it: null when
+    /// the game has no preferred region or the city isn't known yet. The Live banner and the FPS overlay color by it.
+    /// </summary>
+    public static (string? Preferred, bool? InIt) ServerRegion(string? gameId, string? place)
+    {
+        var preferred = gameId == null ? null : NetServices.Config.Game(gameId)?.RegionLock?.Name;
+        return (preferred, preferred == null || place == null ? null : place.Contains(preferred, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>Column width: positive = fixed pixels, 0 = takes the rest.</summary>
     public static Border TableRow(IReadOnlyList<UIElement> cells, IReadOnlyList<double> widths, bool header = false)
     {

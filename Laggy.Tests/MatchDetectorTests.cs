@@ -45,6 +45,19 @@ public class MatchDetectorTests
     }
 
     [Fact]
+    public void Checked_every_second_a_match_starts_after_three_seconds_and_ends_after_ten_quiet()
+    {
+        var d = new MatchDetector();
+        long m = 0;
+        MatchChange Step(long add) => d.Update(new() { [Madrid] = m += add }, 1);
+        Assert.Equal(MatchChange.None, Step(60));
+        Assert.Equal(MatchChange.None, Step(60));
+        Assert.Equal(MatchChange.Started, Step(60)); // 3 seconds: still on the accept screen
+        for (int k = 0; k < 9; k++) Assert.Equal(MatchChange.None, Step(0));
+        Assert.Equal(MatchChange.Ended, Step(0));
+    }
+
+    [Fact]
     public void Counts_that_reset_do_not_end_the_match()
     {
         var d = new MatchDetector();

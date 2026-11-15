@@ -163,6 +163,7 @@ public sealed class LiveMonitor(IGameDetector games, IPinger pinger, ITrafficMon
     /// <summary>When the last match of this game session ended, or null.</summary>
     public DateTime? MatchEndedAt => _endedAt;
     public string? ServerPlace => _session?.ServerPlace;
+    public string? ServerAddress => _session?.Server;
     /// <summary>Why the game server can't be found (no administrator rights), or null.</summary>
     public string? ServerNote { get; private set; }
 
@@ -239,6 +240,13 @@ public sealed class LiveMonitor(IGameDetector games, IPinger pinger, ITrafficMon
             var game = games.Find();
             if (game != null && _game == null) StartWatching(game);
             else if (game == null && _game != null) StopMatch();
+            // The game can restart itself within a few seconds (eFootball does at launch): follow its new process ids,
+            // or the match traffic of the new process is never counted.
+            else if (game != null && _game != null && game.Id == _game.Id && !game.Pids.Order().SequenceEqual(_game.Pids.Order()))
+            {
+                lock (_gate) _game = game;
+                Log.Write($"Live monitor: {game.Name} restarted, following its new process");
+            }
         }
         catch (Exception ex) { Log.Write("Live monitor: " + ex); }
         finally { Monitor.Exit(_life); }
@@ -311,10 +319,11 @@ public sealed class LiveMonitor(IGameDetector games, IPinger pinger, ITrafficMon
     {
         var game = _game;
         if (game == null) return;
-        if (_etw && second % 2 == 0)
+        if (_etw)
         {
-            _heavyApp = SpikeRules.HeavyApp(traffic.Sample(nameof(LiveMonitor)), game.Pids.ToHashSet(), _uploadMbps);
-            switch (_detector.Update(traffic.UdpPeers(game.Pids), 2))
+            if (second % 2 == 0) _heavyApp = SpikeRules.HeavyApp(traffic.Sample(nameof(LiveMonitor)), game.Pids.ToHashSet(), _uploadMbps);
+            // Every second, so a new match's server shows within about 3 seconds, while the accept screen is still up.
+            switch (_detector.Update(traffic.UdpPeers(game.Pids), 1))
             {
                 case MatchChange.Started: BeginMatch(_detector.Server, t); break;
                 case MatchChange.Ended: EndMatch(); break;
@@ -420,9 +429,15 @@ public sealed class LiveMonitor(IGameDetector games, IPinger pinger, ITrafficMon
         _ = Task.Run(async () =>
         {
             var info = await geo.LookupAsync(server).ConfigureAwait(false);
+            bool current;
             lock (_gate)
-                if (_session != null && _session.Server == server.ToString()) _session.ServerPlace = info?.Text;
+            {
+                current = _session != null && _session.Server == server.ToString();
+                if (current) _session!.ServerPlace = info?.Text;
+            }
             LearnedServers.Add(game.Id, server.ToString(), info?.Text);
+            // Shown right away, so the server is known while the game's accept screen is still up.
+            if (current) Tray.Notify($"{game.Name} match server", info?.Text is { } place ? $"{place}\n{server}" : server.ToString());
             Changed?.Invoke();
         });
     }
