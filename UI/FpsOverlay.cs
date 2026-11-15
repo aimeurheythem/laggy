@@ -22,7 +22,7 @@ internal sealed class FpsOverlay : Window
     private static Brush Frozen(Brush b) { b.Freeze(); return b; }
     private readonly FpsMonitor _monitor = new();
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(500) };
-    private readonly TextBlock _fps, _unit, _note;
+    private readonly TextBlock _fps, _unit, _note, _server;
     private readonly StackPanel _card;
     private long _lastLog, _lastDock;
     private bool _inDock;
@@ -75,6 +75,8 @@ internal sealed class FpsOverlay : Window
         _unit = new TextBlock { Text = "FPS", FontFamily = Theme.Display, FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromArgb(0xB0, 0xF2, 0xF2, 0xF2)), Margin = new Thickness(3, 0, 0, 3), VerticalAlignment = VerticalAlignment.Bottom };
         // Shown for a few seconds after a ping spike in a match: whose side the lag is on.
         _note = new TextBlock { FontFamily = Theme.Display, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Theme.Caution, HorizontalAlignment = HorizontalAlignment.Right, Visibility = Visibility.Collapsed };
+        // The match server's city from the moment Live sees the match (the accept screen): green in the game's chosen region.
+        _server = new TextBlock { FontFamily = Theme.Display, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Steady, HorizontalAlignment = HorizontalAlignment.Right, Visibility = Visibility.Collapsed };
         var number = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         number.Children.Add(_fps);
         number.Children.Add(_unit);
@@ -86,6 +88,7 @@ internal sealed class FpsOverlay : Window
             Effect = new DropShadowEffect { Color = Colors.Black, ShadowDepth = 1, Direction = 270, BlurRadius = 4, Opacity = 0.8 },
         };
         _card.Children.Add(number);
+        _card.Children.Add(_server);
         _card.Children.Add(_note);
         Content = _card;
 
@@ -120,6 +123,7 @@ internal sealed class FpsOverlay : Window
         var note = Net.BoostRules.LagNote(Net.NetServices.Live.Spikes.LastOrDefault(), DateTime.Now);
         _note.Text = note ?? "";
         _note.Visibility = note == null ? Visibility.Collapsed : Visibility.Visible;
+        ShowServer();
         _card.Visibility = Visibility.Visible;
         StayOnTop();
         if (Environment.TickCount64 - _lastLog > 30_000)
@@ -127,6 +131,21 @@ internal sealed class FpsOverlay : Window
             _lastLog = Environment.TickCount64;
             Log.Write($"FPS: {r.Name} {r.Fps:0} FPS, {r.FrameMs:0.0} ms, 1% low {r.Low1Fps:0}");
         }
+    }
+
+    private void ShowServer()
+    {
+        var live = Net.NetServices.Live;
+        if (!live.InMatch || live.ServerAddress is not { } address)
+        {
+            _server.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var place = live.ServerPlace;
+        _server.Text = "Server: " + (place ?? address);
+        // Green when the server is in the region the game's config prefers (eFootball: Madrid), amber elsewhere.
+        _server.Foreground = NetUi.ServerRegion(live.Game?.Id, place).InIt switch { true => Theme.Good, false => Theme.Caution, null => Steady };
+        _server.Visibility = Visibility.Visible;
     }
 
     private void PlaceTopRight()

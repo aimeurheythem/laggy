@@ -236,3 +236,12 @@ What was chosen and why, one or two lines each. Newest decisions are added at th
 - The saved copy of the list (Network\gcp-ranges.json) stamps the rule description with its syncToken, so the switch reads On only for rules built from that copy. If Google can't be reached, the saved copy is used.
 - Unverified: that Konami runs match servers only on Google Cloud. If a match still lands outside Madrid with the lock on, the Live tab shows the server; that is the evidence to extend the lock to AWS.
 
+
+## Region lock: Amazon servers too (2026-11-14)
+
+- **Why:** with only Google blocked, a match landed on Amazon Milan (18.102.169.132, eu-south-1). Athens (75.45.131.150) and Lagos (96.0.44.31) were Amazon Local Zones seen earlier. So Konami runs match servers on both clouds.
+- **How:** `regionLock.blockAws` lists Amazon regions. Their EC2 ranges, from https://ip-ranges.amazonaws.com/ip-ranges.json (saved as `aws-ranges.json`), go into the same `Laggy_RegionLock` rules. Spain (eu-south-2) is not listed.
+- **Left open:** Amazon's GLOBAL ranges (Global Accelerator: 3.33.x, 166.117.x) and Tokyo 35.76.243.83, which looked like matchmaking, and the game's TCP 443 to us-west-2 (login/API).
+- **Rule description** now carries both list stamps, so the switch shows Off until it is turned on again with the new lists.
+- **Unverified:** that blocking these regions never breaks matchmaking. Measured on this PC: Madrid 27-35 ms, Turin 55 ms; Amazon Milan doesn't answer ping.
+- **Live:** when the server doesn't answer ping, the Live tab now says that the graph's ms is the internet target, not the game.

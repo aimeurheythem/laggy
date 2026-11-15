@@ -329,8 +329,8 @@ internal static class Catalog
         {
             Id = Net.RegionLock.TweakId, Category = Category.Network, Level = Level.Situational, Impact = Impact.None,
             Title = "eFootball: region lock",
-            Description = "Windows Firewall rules named Laggy_RegionLock block eFootball's outgoing UDP to every Google Cloud region except the ones in Laggy's network config (regionLock, Madrid), using Google's published list of address ranges. Matches can then only run on the allowed region's servers, from the first match. Scoped to eFootball's exe; logins and menus (TCP) are not touched. Nothing inside the game is touched.",
-            Warning = "If no opponent fits the allowed region, finding a match takes longer or fails. Servers outside Google Cloud are not blocked. Turn it off to undo.",
+            Description = "Windows Firewall rules named Laggy_RegionLock block eFootball's outgoing UDP to every Google Cloud region except the ones in Laggy's network config (regionLock, Madrid), and to the Amazon (AWS) regions it lists (Milan and the rest of Europe, Africa and the Middle East except Spain), using Google's and Amazon's published lists of address ranges. Matches can then only run on the allowed region's servers, from the first match. Scoped to eFootball's exe; logins and menus (TCP) and Amazon's matchmaking addresses are not touched. Nothing inside the game is touched.",
+            Warning = "If no opponent fits the allowed region, finding a match takes longer or fails. Servers outside Google Cloud and the listed Amazon regions are not blocked. Turn it off to undo.",
             Changes = [new Net.RegionLockChange(Net.RegionLock.Targets)],
         },
         new()

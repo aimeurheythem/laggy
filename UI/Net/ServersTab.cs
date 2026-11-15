@@ -156,7 +156,8 @@ internal sealed class ServersTab : NetTab
     {
         var def = game.RegionLock!;
         return FirewallRow(game, RegionLock.TweakId, $"Only {def.Name} servers",
-            $"Blocks {game.Name}'s UDP to every Google Cloud region except {def.Name}, from Google's published list of server ranges (downloaded when you turn it on). Matches can only run in {def.Name}, from the first one. Logins and menus keep working. If no opponent fits, finding a match takes longer.",
+            $"Blocks {game.Name}'s UDP to every Google Cloud region except {def.Name}" + (def.BlockAws.Count > 0 ? $", and to {def.BlockAws.Count} Amazon (AWS) regions such as Milan" : "")
+            + $", from the published lists of server ranges (downloaded when you turn it on). Matches can only run in {def.Name}, from the first one. Logins and menus keep working. If no opponent fits, finding a match takes longer.",
             "Turning this on during a match could drop it.");
     }
 

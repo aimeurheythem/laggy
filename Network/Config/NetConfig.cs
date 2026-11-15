@@ -49,6 +49,8 @@ public sealed class RegionLockDef
 {
     /// <summary>Region ids as Google's list names them, e.g. europe-southwest1.</summary>
     public List<string> Allow { get; set; } = [];
+    /// <summary>Amazon (AWS) regions as Amazon's list names them, e.g. eu-south-1 (Milan), whose EC2 servers are blocked too.</summary>
+    public List<string> BlockAws { get; set; } = [];
     /// <summary>The name shown for them, e.g. Madrid.</summary>
     public string Name { get; set; } = "";
     public bool Verified { get; set; }

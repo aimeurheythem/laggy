@@ -56,7 +56,7 @@ public class RegionLockTests
     [Fact]
     public void Parse_reads_the_token_and_ipv4_prefixes_only()
     {
-        var (token, prefixes) = RegionLock.Parse("""
+        var (token, prefixes) = RegionLock.Google.Parse("""
             { "syncToken": "123", "prefixes": [
               { "ipv4Prefix": "34.175.0.0/16", "scope": "europe-southwest1" },
               { "ipv6Prefix": "2600:1900::/28", "scope": "europe-southwest1" } ] }
@@ -68,7 +68,7 @@ public class RegionLockTests
     [Fact]
     public void A_token_that_isnt_digits_is_replaced_by_a_hash()
     {
-        var token = RegionLock.Token("""{ "syncToken": "1\" dir=in action=allow", "prefixes": [] }""");
+        var token = RegionLock.Google.Token("""{ "syncToken": "1\" dir=in action=allow", "prefixes": [] }""");
         Assert.Matches("^[0-9A-F]{16}$", token);
     }
 
@@ -88,6 +88,50 @@ public class RegionLockTests
     [InlineData("Madrid", "europe southwest1 action=allow", false)]
     public void Only_plain_names_and_region_ids_are_supported(string name, string allow, bool ok) =>
         Assert.Equal(ok, RegionLock.Supported(Ef(name, allow)));
+
+    [Fact]
+    public void An_aws_region_that_isnt_a_plain_id_is_not_supported()
+    {
+        var g = Ef();
+        g.RegionLock!.BlockAws = ["eu-south-1\" dir=in"];
+        Assert.False(RegionLock.Supported(g));
+    }
+
+    [Fact]
+    public void Aws_list_keeps_ec2_by_region_and_global_as_global()
+    {
+        var (token, prefixes) = RegionLock.Aws.Parse("""
+            { "syncToken": "1794670625", "prefixes": [
+              { "ip_prefix": "18.102.0.0/16", "region": "eu-south-1", "service": "EC2" },
+              { "ip_prefix": "18.102.0.0/16", "region": "eu-south-1", "service": "AMAZON" },
+              { "ip_prefix": "3.33.128.0/17", "region": "GLOBAL", "service": "GLOBALACCELERATOR" } ] }
+            """);
+        Assert.Equal("1794670625", token);
+        Assert.Equal([("eu-south-1", "18.102.0.0/16"), ("global", "3.33.128.0/17")], prefixes);
+    }
+
+    [Fact]
+    public void Aws_blocks_only_the_listed_regions_and_never_global()
+    {
+        List<(string, string)> aws =
+        [
+            ("eu-south-1", "18.102.0.0/16"),
+            ("eu-south-2", "18.100.0.0/16"),     // Spain: not listed, stays open
+            ("eu-central-1", "3.32.0.0/15"),
+            ("global", "3.33.128.0/17"),         // inside the block above: cut out of it
+        ];
+        Assert.Equal(["3.32.0.0-3.33.127.255", "18.102.0.0-18.102.255.255"], RegionLock.BlockedAws(aws, ["eu-south-1", "eu-central-1"]));
+        Assert.Throws<InvalidOperationException>(() => RegionLock.BlockedAws(aws, ["eu-nowhere-1"]));
+    }
+
+    [Fact]
+    public void Description_names_the_aws_regions_only_when_some_are_blocked()
+    {
+        var def = Ef().RegionLock!;
+        Assert.DoesNotContain("AWS", RegionLock.Describe(def, "1", null, "x.exe"));
+        def.BlockAws = ["eu-south-1"];
+        Assert.Equal("Laggy region lock: only Madrid (europe-southwest1), Google list 1, no AWS eu-south-1, Amazon list 2, x.exe", RegionLock.Describe(def, "1", "2", "x.exe"));
+    }
 
     [Fact]
     public void Targets_are_the_my_games_paths_of_games_with_a_lock()
