@@ -10,16 +10,21 @@ namespace Laggy;
 public partial class MainWindow : Window
 {
     private readonly List<(RadioButton Button, string Title, Border? Header, Func<PageBase> Create)> _nav = [];
+    private readonly List<(RadioButton Button, Image Icon, TextBlock Label, FrameworkElement Badge, string Title)> _navParts = [];
     private readonly Dictionary<int, PageBase> _pages = [];
+    private readonly Dictionary<string, FrameworkElement> _badges = [];
     private PageBase? _current;
     private Border? _group;
     private int _index = -1;
     private bool? _compact;
     private bool _navOpen;
+    private bool? _rail;
 
     // Below this width the navigation pane folds away behind a menu button, as in Windows 11 Settings.
     private const double CompactWidth = 1000;
     private const double PaneWidth = 300;
+    // Immersive pages (Community) shrink the sidebar to a rail of icons.
+    private const double RailWidth = 64;
 
     public int PageCount => _nav.Count;
     public string CurrentTitle => _current?.Title ?? "";
@@ -43,6 +48,7 @@ public partial class MainWindow : Window
         Add(NavIcons.Booster, "Game Booster", () => new BoosterPage());
         Add(NavIcons.Games, "My Games", () => new GamesPage());
         Add(NavIcons.NetworkOptimizer, "Network Optimizer", () => new NetworkPage());
+        Add(NavIcons.Community, "Community", () => new CommunityPage());
         Group("Tweaks");
         foreach (var c in Enum.GetValues<Category>())
             Add(NavIcons.For(c), TweakPage.Name(c), () => new TweakPage(c));
@@ -60,6 +66,7 @@ public partial class MainWindow : Window
         PcText.Text = $"{SystemInfo.WindowsShort} · {SystemInfo.CpuShort}";
         PcText.ToolTip = $"{SystemInfo.WindowsShort}\n{SystemInfo.CpuShort}";
         ShowAvatar();
+        Laggy.Community.CommunityClient.Shared.UserChanged += () => Dispatcher.InvokeAsync(CommunityUserChanged);
 
         Hub.Banner += ShowBanner;
         StateChanged += (_, _) =>
@@ -75,6 +82,7 @@ public partial class MainWindow : Window
             Arrange();
             Navigate(0);
             await Hub.RefreshAsync();
+            await CommunityPage.CheckAtStartup(this);
         };
         Closed += (_, _) => Hub.Banner -= ShowBanner;
     }
@@ -94,20 +102,35 @@ public partial class MainWindow : Window
     {
         int index = _nav.Count;
         var content = new StackPanel { Orientation = Orientation.Horizontal };
-        content.Children.Add(new Image
+        var image = new Image
         {
             Source = icon,
             Width = 18,
             Height = 18,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 14, 0),
-        });
-        content.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+        };
+        var text = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
+        content.Children.Add(image);
+        content.Children.Add(text);
+        // A dot after the label when the page has something new (Community: replies to the user's posts).
+        var badge = Ui.Dot(Theme.Accent, 7);
+        badge.Margin = new Thickness(10, 1, 0, 0);
+        badge.Visibility = Visibility.Collapsed;
+        content.Children.Add(badge);
+        _badges[label] = badge;
         var button = new RadioButton { Content = content, Style = Ui.S("Nav"), GroupName = "nav" };
         button.Checked += (_, _) => Navigate(index);
         button.Click += (_, _) => { if (_compact == true) ShowPane(false); };
         Nav.Children.Add(button);
         _nav.Add((button, label, _group, create));
+        _navParts.Add((button, image, text, badge, label));
+    }
+
+    /// <summary>Shows or hides the dot after a sidebar item.</summary>
+    public void SetBadge(string label, bool on)
+    {
+        if (_badges.TryGetValue(label, out var badge)) badge.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // ---------------------------------------------------------------- responsive layout
@@ -115,10 +138,17 @@ public partial class MainWindow : Window
     private void Arrange()
     {
         bool compact = ActualWidth < CompactWidth;
+        bool rail = !compact && _current?.Immersive == true;
+        if (rail != _rail)
+        {
+            _rail = rail;
+            ShowRail(rail);
+            if (_compact == false) NavColumn.Width = new GridLength(rail ? RailWidth : PaneWidth);
+        }
         if (compact != _compact)
         {
             _compact = compact;
-            NavColumn.Width = new GridLength(compact ? 0 : PaneWidth);
+            NavColumn.Width = new GridLength(compact ? 0 : rail ? RailWidth : PaneWidth);
             Grid.SetColumnSpan(NavPane, compact ? 2 : 1);
             NavPane.HorizontalAlignment = compact ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
             NavPane.Width = compact ? PaneWidth : double.NaN;
@@ -131,13 +161,34 @@ public partial class MainWindow : Window
         }
 
         // Tighter margins when the page itself is narrow.
-        double pageWidth = ActualWidth - (compact ? 0 : PaneWidth);
+        double pageWidth = ActualWidth - (compact ? 0 : rail ? RailWidth : PaneWidth);
         bool narrow = pageWidth < 760;
         double pad = narrow ? 20 : 40;
         Header.Margin = new Thickness(pad, 14, pad, narrow ? 16 : 22);
         Banner.Margin = new Thickness(pad, 0, pad, 18);
         PageTitle.FontSize = narrow ? 24 : 28;
-        Scroller.Padding = _current?.ScrollsItself == true ? new Thickness(pad, 0, pad, 24) : new Thickness(pad, 0, pad - 8, 36);
+        Scroller.Padding = _current?.Immersive == true ? new Thickness(0)
+            : _current?.ScrollsItself == true ? new Thickness(pad, 0, pad, 24) : new Thickness(pad, 0, pad - 8, 36);
+    }
+
+    /// <summary>The sidebar as a rail of icons (names in tooltips), or back to the full pane.</summary>
+    private void ShowRail(bool rail)
+    {
+        PcCard.Visibility = NavSearch.Visibility = rail ? Visibility.Collapsed : Visibility.Visible;
+        if (rail) NavSearch.Clear();
+        foreach (var child in Nav.Children)
+            if (child is Border header) header.Visibility = rail ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var (button, icon, label, badge, title) in _navParts)
+        {
+            label.Visibility = rail ? Visibility.Collapsed : Visibility.Visible;
+            icon.Margin = rail ? new Thickness(-3, 0, 0, 0) : new Thickness(0, 0, 14, 0);
+            badge.Margin = rail ? new Thickness(-5, -16, 0, 0) : new Thickness(10, 1, 0, 0);
+            button.ToolTip = rail ? title : null;
+            button.Margin = rail ? new Thickness(12, 2, 12, 2) : new Thickness(12, 1, 12, 1);
+        }
+        Nav.Margin = new Thickness(0, rail ? 10 : 4, 0, 12);
+        // The rail still scrolls with the wheel; a scroll bar would cover its icons.
+        NavScroller.VerticalScrollBarVisibility = rail ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto;
     }
 
     private void ShowPane(bool open)
@@ -165,27 +216,75 @@ public partial class MainWindow : Window
 
     private static string AvatarFile => System.IO.Path.Combine(AppPaths.Data, "avatar.img");
 
-    private void ShowAvatar()
+    /// <summary>The community (Discord) picture, kept so it shows at startup without going online.</summary>
+    private static string DiscordAvatarFile => System.IO.Path.Combine(AppPaths.Data, "discord-avatar.png");
+
+    private ImageSource? _discordAvatar;
+
+    /// <summary>Signed in to the community with a Discord picture: keep a copy and show it. Signed out: forget it.</summary>
+    private async void CommunityUserChanged()
     {
-        ImageSource? photo = null;
+        var api = Laggy.Community.CommunityClient.Shared;
         try
         {
-            if (System.IO.File.Exists(AvatarFile))
+            var url = Kit.PictureUrl(api.User?.AvatarUrl, 64);
+            if (url == null)
             {
-                var bitmap = new System.Windows.Media.Imaging.BitmapImage();
-                bitmap.BeginInit();
-                bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; // don't keep the file open
-                bitmap.DecodePixelWidth = 160;
-                bitmap.UriSource = new Uri(AvatarFile);
-                bitmap.EndInit();
-                bitmap.Freeze();
-                photo = bitmap;
+                // Forget it on a real sign-out or a removed picture, not while the account is still loading.
+                if (!api.SignedIn || api.User != null) DeleteDiscordAvatar();
+                return;
             }
+            var image = await Laggy.Community.ImageCache.Get(url, 160);
+            // Signed out or switched account while it downloaded: a newer call handles that.
+            if (image == null || Kit.PictureUrl(api.User?.AvatarUrl, 64) != url) return;
+            _discordAvatar = image;
+            try
+            {
+                var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+                using var file = System.IO.File.Create(DiscordAvatarFile);
+                png.Save(file);
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { } // read-only run: show it, don't keep it
         }
+        catch (Exception ex) { Log.Write("Avatar: Discord picture: " + ex.Message); }
+        finally { ShowAvatar(); }
+    }
+
+    private void DeleteDiscordAvatar()
+    {
+        _discordAvatar = null;
+        try { System.IO.File.Delete(DiscordAvatarFile); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { }
+    }
+
+    private static ImageSource? LoadPicture(string file)
+    {
+        if (!System.IO.File.Exists(file)) return null;
+        var bitmap = new System.Windows.Media.Imaging.BitmapImage();
+        bitmap.BeginInit();
+        bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; // don't keep the file open
+        bitmap.DecodePixelWidth = 160;
+        bitmap.UriSource = new Uri(file);
+        bitmap.EndInit();
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    private void ShowAvatar()
+    {
+        // A picture the user picked here wins; then their community (Discord) picture; then the default person.
+        ImageSource? photo = null, own = null;
+        try { photo = own = LoadPicture(AvatarFile); }
         catch (Exception ex) { Log.Write("Avatar: " + ex.Message); }
+        if (photo == null)
+        {
+            try { photo = _discordAvatar ?? LoadPicture(DiscordAvatarFile); }
+            catch (Exception ex) { Log.Write("Avatar: Discord picture: " + ex.Message); }
+        }
         AvatarPhoto.Fill = photo == null ? null : new ImageBrush(photo) { Stretch = Stretch.UniformToFill };
         AvatarPhoto.Visibility = photo == null ? Visibility.Collapsed : Visibility.Visible;
-        RemoveAvatar.IsEnabled = photo != null;
+        RemoveAvatar.IsEnabled = own != null;
     }
 
     private void Avatar_Click(object sender, RoutedEventArgs e)
@@ -261,6 +360,8 @@ public partial class MainWindow : Window
 
         PageTitle.Text = page.Title;
         PageSub.Text = page.Subtitle;
+        Header.Visibility = page.Immersive ? Visibility.Collapsed : Visibility.Visible;
+        Body.MaxWidth = page.Immersive ? double.PositiveInfinity : 1280;
         HeaderActions.Children.Clear();
         foreach (var a in page.HeaderActions) HeaderActions.Children.Add(a);
         // Pages with their own long list (the uninstaller) scroll inside themselves.

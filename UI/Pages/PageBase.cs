@@ -13,6 +13,11 @@ public abstract class PageBase
     public abstract string Subtitle { get; }
     /// <summary>True when the page has its own scrolling list and must get the window's full height.</summary>
     public virtual bool ScrollsItself => false;
+    /// <summary>
+    /// True when the page draws its own top bar and wants the whole window: no title or subtitle above it, the
+    /// sidebar shrinks to icons, and the page scrolls itself (Community).
+    /// </summary>
+    public virtual bool Immersive => false;
     public FrameworkElement View => _view ??= Build();
     public UIElement[] HeaderActions => _actions ??= Actions().ToArray();
 

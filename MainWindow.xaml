@@ -117,7 +117,7 @@
             <!-- Navigation pane: PC card, search, pages -->
             <Border x:Name="NavPane" Grid.Row="1" Background="{x:Static z:Theme.Bg}">
                 <DockPanel>
-                    <Grid DockPanel.Dock="Top" Margin="20,8,16,16">
+                    <Grid x:Name="PcCard" DockPanel.Dock="Top" Margin="20,8,16,16">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition/>
@@ -166,7 +166,7 @@
                     </Grid>
                     <TextBox x:Name="NavSearch" DockPanel.Dock="Top" Style="{StaticResource Search}" Tag="Find a page" Margin="16,0,16,10"
                              TextChanged="NavSearch_TextChanged" KeyDown="NavSearch_KeyDown"/>
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <ScrollViewer x:Name="NavScroller" VerticalScrollBarVisibility="Auto" Focusable="False">
                         <StackPanel x:Name="Nav" Margin="0,4,0,12"/>
                     </ScrollViewer>
                 </DockPanel>
