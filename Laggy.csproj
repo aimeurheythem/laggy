@@ -12,7 +12,7 @@
     <ApplicationIcon>Assets\Laggy.ico</ApplicationIcon>
     <!-- The real app always runs as administrator. A self-test build (-p:SelfTest=true) runs unelevated and read-only. -->
     <ApplicationManifest Condition="'$(SelfTest)' != 'true'">app.manifest</ApplicationManifest>
-    <Version>1.7.0</Version>
+    <Version>1.8.0</Version>
     <!-- Every build is the dev build (Core/Edition.cs: own data folder and names, DEV badge) except the installer's. -->
     <DefineConstants Condition="'$(LaggyInstaller)' != 'true'">$(DefineConstants);DEV</DefineConstants>
     <Product>Laggy</Product>
