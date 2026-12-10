@@ -251,7 +251,7 @@ public sealed class GuardService(IGameDetector games, IQosStore qos, ITrafficMon
         var journal = GuardJournal.Read();
         // Policies are journaled before they exist, so a PC that never ran the Guard or its check has nothing to look for.
         if (journal == null && !S.GuardEnabled && !File.Exists(GuardCheckResult.FilePath)) return;
-        var leftover = await qos.ListAsync("Laggy_Guard").ConfigureAwait(false); // Laggy_Guard_* and Laggy_GuardCheck_*
+        var leftover = await qos.ListAsync(Edition.Prefix + "Guard").ConfigureAwait(false); // Laggy_Guard_* and Laggy_GuardCheck_*
         if (journal == null && leftover.Count == 0) return;
         journal ??= new GuardJournal();
         foreach (var (name, store) in leftover)

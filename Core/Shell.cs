@@ -20,10 +20,10 @@ internal static class AppPaths
             try { Directory.CreateDirectory(custom); } catch { }
             return custom;
         }
-        var dir = selfTest ? Path.Combine(Path.GetTempPath(), "Laggy-selftest") : Path.Combine(common, "Laggy");
+        var dir = selfTest ? Path.Combine(Path.GetTempPath(), "Laggy-selftest") : Path.Combine(common, Edition.AppId);
         // The app was called ZeroLag before: keep its backups (needed for undo), settings and log.
         var old = Path.Combine(common, "ZeroLag");
-        if (!selfTest && Directory.Exists(old) && !Directory.Exists(dir))
+        if (!selfTest && !Edition.Dev && Directory.Exists(old) && !Directory.Exists(dir))
             try { Directory.Move(old, dir); } catch { }
         try { Directory.CreateDirectory(dir); } catch { }
         return dir;

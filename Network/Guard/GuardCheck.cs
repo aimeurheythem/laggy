@@ -45,8 +45,8 @@ public sealed class GuardCheckResult
 public sealed class GuardCheck(IQosStore qos, IPinger pinger, IAdapterProbe adapters, NetConfig config)
 {
     private const int PhaseSeconds = 8;
-    private const string TestAll = "Laggy_GuardCheck_All";
-    private const string TestCurl = "Laggy_GuardCheck_Curl";
+    private const string TestAll = Edition.Prefix + "GuardCheck_All";
+    private const string TestCurl = Edition.Prefix + "GuardCheck_Curl";
 
     public async Task<GuardCheckResult> RunAsync(int limitPercent, Func<string?> gameRunning, IProgress<string>? progress, CancellationToken outer)
     {
@@ -143,7 +143,7 @@ public sealed class GuardCheck(IQosStore qos, IPinger pinger, IAdapterProbe adap
 
     private async Task Remove(GuardJournal journal)
     {
-        var mine = journal.Policies.Where(p => p.Name.StartsWith("Laggy_GuardCheck_", StringComparison.Ordinal)).ToList();
+        var mine = journal.Policies.Where(p => p.Name.StartsWith(Edition.Prefix + "GuardCheck_", StringComparison.Ordinal)).ToList();
         if (mine.Count == 0) return;
         if (!await qos.RemoveAsync(mine.Select(p => (p.Name, p.Store))).ConfigureAwait(false)) return; // stays journaled
         journal.Policies.RemoveAll(mine.Contains);

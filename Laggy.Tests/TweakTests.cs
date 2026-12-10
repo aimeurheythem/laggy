@@ -43,8 +43,8 @@ public class TweakTests
     public void DscpCreatesOnePolicyPerGameExeAndRestoreRemovesOnlyItsOwn()
     {
         var qos = new FakeQos();
-        qos.Live.Add(("Laggy_DSCP_old.exe", PowerShellQosStore.Saved));   // existed before: kept
-        qos.Live.Add(("Laggy_Guard_All", PowerShellQosStore.Temporary));   // not the tweak's: untouched
+        qos.Live.Add((Edition.Prefix + "DSCP_old.exe", PowerShellQosStore.Saved));   // existed before: kept
+        qos.Live.Add((Edition.Prefix + "Guard_All", PowerShellQosStore.Temporary));   // not the tweak's: untouched
         var change = new DscpChange(() => qos, () => ["cs2.exe", "CS2.exe", "eFootball.exe"]);
         Assert.False(change.IsApplied());
         var saved = change.Capture();
@@ -52,12 +52,12 @@ public class TweakTests
         Assert.Equal(2, qos.Created.Count);
         Assert.All(qos.Created, p => Assert.Equal(46, p.Dscp));
         Assert.All(qos.Created, p => Assert.Equal(0UL, p.ThrottleBps));
-        Assert.All(qos.Created, p => Assert.StartsWith("Laggy_DSCP_", p.Name));
+        Assert.All(qos.Created, p => Assert.StartsWith(Edition.Prefix + "DSCP_", p.Name));
         Assert.True(change.IsApplied());
         change.Restore(saved);
         Assert.False(change.IsApplied());
-        Assert.Contains(qos.Live, p => p.Name == "Laggy_DSCP_old.exe");
-        Assert.Contains(qos.Live, p => p.Name == "Laggy_Guard_All");
+        Assert.Contains(qos.Live, p => p.Name == Edition.Prefix + "DSCP_old.exe");
+        Assert.Contains(qos.Live, p => p.Name == Edition.Prefix + "Guard_All");
         Assert.Equal(2, qos.Live.Count);
     }
 

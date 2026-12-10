@@ -33,6 +33,6 @@ public class TcpMatchBlockTests
     {
         var c = TcpMatchBlockChange.Command(@"E:\x\eFootball.exe", "30000-35000", TcpMatchBlockChange.Describe([(@"E:\x\eFootball.exe", "30000-35000")]));
         Assert.EndsWith("description=\"Laggy no TCP matches: 30000-35000 E:\\x\\eFootball.exe\"", c);
-        Assert.Contains("name=\"Laggy_NoTcpMatch\" dir=out action=block protocol=TCP remoteport=30000-35000 program=\"E:\\x\\eFootball.exe\"", c);
+        Assert.Contains("name=\"" + Edition.Prefix + "NoTcpMatch\" dir=out action=block protocol=TCP remoteport=30000-35000 program=\"E:\\x\\eFootball.exe\"", c);
     }
 }

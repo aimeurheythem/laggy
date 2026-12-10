@@ -17,7 +17,7 @@ public class GuardPlanTests
         Assert.Equal(21_000_000UL, all.ThrottleBps);
         Assert.Contains(list, p => p.App == "cs2.exe" && p.ThrottleBps == PowerShellQosStore.Unlimited);
         Assert.Contains(list, p => p.App == "discord.exe" && p.ThrottleBps == PowerShellQosStore.Unlimited);
-        Assert.All(list, p => Assert.StartsWith("Laggy_Guard_", p.Name));
+        Assert.All(list, p => Assert.StartsWith(Edition.Prefix + "Guard_", p.Name));
         Assert.All(list, p => Assert.Equal(PowerShellQosStore.Temporary, p.Store));
     }
 
@@ -44,7 +44,7 @@ public class GuardPlanTests
     public void Names_are_made_safe_for_powershell()
     {
         Assert.Equal("evil_.exe__Remove-Item_x", PowerShellQosStore.Safe("evil'.exe; Remove-Item x"));
-        Assert.Equal("Laggy_Guard_Cap_my_app.exe", GuardPlan.ForApp("My App.exe", 1, PowerShellQosStore.Temporary).Name);
+        Assert.Equal(Edition.Prefix + "Guard_Cap_my_app.exe", GuardPlan.ForApp("My App.exe", 1, PowerShellQosStore.Temporary).Name);
     }
 
     [Theory]
@@ -87,7 +87,7 @@ internal sealed class FakeQos : IQosStore
         return Task.FromResult(true);
     }
 
-    public Task<List<(string Name, string Store)>> ListAsync(string prefix = "Laggy_") =>
+    public Task<List<(string Name, string Store)>> ListAsync(string prefix = Edition.Prefix) =>
         Task.FromResult(Live.Where(p => p.Name.StartsWith(prefix, StringComparison.Ordinal)).ToList());
 }
 
@@ -208,7 +208,7 @@ public class GuardServiceTests
     {
         var (guard, qos, _, _) = Make(GuardMode.CatchAll);
         qos.Live.Add((GuardPlan.AllName, PowerShellQosStore.Temporary));
-        qos.Live.Add(("Laggy_GuardCheck_Curl", PowerShellQosStore.Saved));
+        qos.Live.Add((Edition.Prefix + "GuardCheck_Curl", PowerShellQosStore.Saved));
         qos.Live.Add(("SomeoneElse_Policy", PowerShellQosStore.Saved));
         new GuardJournal { Game = "cs2", Policies = [new(GuardPlan.AllName, PowerShellQosStore.Temporary)] }.Save();
 

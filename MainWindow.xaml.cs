@@ -29,6 +29,13 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         FontFamily = Theme.Font;
+        if (Edition.Dev)
+        {
+            Title = Edition.DisplayName;
+            DevBadge.Visibility = Visibility.Visible;
+            DevBadge.ToolTip = $"Development build. Its own settings, backups and log are in {AppPaths.Data}; the installed Laggy keeps its own.";
+            Icon = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(Tray.AppIcon.Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+        }
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
 
         Add(NavIcons.Dashboard, "Dashboard", () => new DashboardPage(this));

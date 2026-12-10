@@ -89,8 +89,8 @@ public partial class App : Application
             return;
         }
 
-        _mutex = new Mutex(true, @"Global\Laggy.Instance", out bool first);
-        _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Global\Laggy.Show");
+        _mutex = new Mutex(true, $@"Global\{Edition.AppId}.Instance", out bool first);
+        _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Global\{Edition.AppId}.Show");
         if (!first)
         {
             _showSignal.Set(); // bring the running copy to the front
@@ -107,8 +107,8 @@ public partial class App : Application
         }) { IsBackground = true }.Start();
 
         TweakEngine.ReadOnly = !new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
-        Log.Write("Laggy started" + (TweakEngine.ReadOnly ? " (not administrator: read-only)" : ""));
-        if (!TweakEngine.ReadOnly) Task.Run(StartupTask.MigrateFromZeroLag);
+        Log.Write(Edition.DisplayName + " started" + (TweakEngine.ReadOnly ? " (not administrator: read-only)" : ""));
+        if (!TweakEngine.ReadOnly && !Edition.Dev) Task.Run(StartupTask.MigrateFromZeroLag);
         Booster.Apply();
         Dock.Apply();
         _tray = new Tray(ShowMain, ExitApp);

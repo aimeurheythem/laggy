@@ -14,15 +14,15 @@ internal sealed class Tray : IDisposable
     public Tray(Action open, Action exit)
     {
         var menu = new WinForms.ContextMenuStrip();
-        menu.Items.Add("Open Laggy", null, (_, _) => open());
+        menu.Items.Add("Open " + Edition.DisplayName, null, (_, _) => open());
         menu.Items.Add("Empty standby memory now", null, (_, _) => Booster.Clean("tray"));
         menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => exit());
 
         _icon = new WinForms.NotifyIcon
         {
-            Text = "Laggy",
-            Icon = LoadIcon(),
+            Text = Edition.DisplayName,
+            Icon = AppIcon,
             ContextMenuStrip = menu,
             Visible = true,
         };
@@ -47,9 +47,28 @@ internal sealed class Tray : IDisposable
         Application.Current?.Dispatcher.BeginInvoke(() =>
         {
             if (Current == null) return;
-            var t = string.IsNullOrEmpty(text) ? "Laggy" : "Laggy: " + text;
+            var t = string.IsNullOrEmpty(text) ? Edition.DisplayName : Edition.DisplayName + ": " + text;
             Current._icon.Text = t.Length > 63 ? t[..63] : t;
         });
+    }
+
+    /// <summary>Laggy's icon at tray size; the dev build's has a yellow corner so the two tray icons can be told apart.</summary>
+    public static readonly System.Drawing.Icon AppIcon = Edition.Dev ? DevMark(LoadIcon()) : LoadIcon();
+
+    private static System.Drawing.Icon DevMark(System.Drawing.Icon icon)
+    {
+        using var bitmap = icon.ToBitmap();
+        using (var g = System.Drawing.Graphics.FromImage(bitmap))
+        {
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            int size = Math.Max(6, bitmap.Width / 2);
+            var corner = new System.Drawing.Rectangle(bitmap.Width - size, bitmap.Height - size, size - 1, size - 1);
+            using var fill = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(0xFC, 0xE1, 0x00)); // Theme.Caution
+            using var edge = new System.Drawing.Pen(System.Drawing.Color.FromArgb(0x11, 0x11, 0x11), Math.Max(1, bitmap.Width / 16f));
+            g.FillEllipse(fill, corner);
+            g.DrawEllipse(edge, corner);
+        }
+        return System.Drawing.Icon.FromHandle(bitmap.GetHicon()); // made once, lives as long as Laggy
     }
 
     private static System.Drawing.Icon LoadIcon()
@@ -72,7 +91,7 @@ internal sealed class Tray : IDisposable
     {
         if (_hinted) return;
         _hinted = true;
-        _icon.ShowBalloonTip(4000, "Laggy is still running",
+        _icon.ShowBalloonTip(4000, Edition.DisplayName + " is still running",
             "What you turned on keeps working. Right-click the tray icon to exit.", WinForms.ToolTipIcon.Info);
     }
 

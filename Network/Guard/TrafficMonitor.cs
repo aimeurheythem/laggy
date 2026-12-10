@@ -31,7 +31,7 @@ public interface ITrafficMonitor : IDisposable
 /// </summary>
 public sealed class EtwTrafficMonitor : ITrafficMonitor
 {
-    public const string SessionName = "Laggy_NetMonitor";
+    public const string SessionName = Edition.Prefix + "NetMonitor";
 
     private sealed class Counts
     {

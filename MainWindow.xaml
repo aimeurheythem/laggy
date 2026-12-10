@@ -57,6 +57,10 @@
                 <Button x:Name="MenuBtn" Style="{StaticResource TitleBtn}" Content="&#xE700;" Click="Menu_Click" ToolTip="Navigation" Visibility="Collapsed"/>
                 <Image Source="{x:Static z:NavIcons.Logo}" Width="20" Height="20" Margin="12,0,0,0" VerticalAlignment="Center"/>
                 <TextBlock Text="Laggy" FontSize="12" Margin="10,0,0,1" VerticalAlignment="Center"/>
+                <!-- Dev build only (Edition.Dev): tells it apart from the installed Laggy running beside it. -->
+                <Border x:Name="DevBadge" Visibility="Collapsed" Background="{x:Static z:Theme.Caution}" CornerRadius="3" Padding="5,1,5,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="DEV" FontSize="10" FontWeight="Bold" Foreground="{x:Static z:Theme.OnAccent}"/>
+                </Border>
                 <TextBlock x:Name="ModeText" FontSize="12" Foreground="{x:Static z:Theme.Dim}" Margin="10,0,0,1" VerticalAlignment="Center"/>
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"

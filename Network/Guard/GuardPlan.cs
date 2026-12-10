@@ -5,7 +5,7 @@ public enum GuardMode { Unknown, CatchAll, PerApp }
 /// <summary>Which QoS policies the Guard creates. Pure logic, so it can be unit tested.</summary>
 public static class GuardPlan
 {
-    public const string Prefix = "Laggy_Guard_";
+    public const string Prefix = Edition.Prefix + "Guard_";
     public const string AllName = Prefix + "All";
 
     /// <summary>

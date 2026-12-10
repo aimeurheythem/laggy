@@ -78,7 +78,7 @@ public class RegionLockTests
         var ranges = Enumerable.Range(0, RegionLock.PerRule + 1).Select(i => $"10.0.{i / 256}.{i % 256}").ToList();
         var c = RegionLockChange.Commands(@"E:\x\eFootball.exe", ranges, "d").ToList();
         Assert.Equal(2, c.Count);
-        Assert.StartsWith("advfirewall firewall add rule name=\"Laggy_RegionLock\" dir=out action=block protocol=UDP remoteip=10.0.0.0,", c[0]);
+        Assert.StartsWith("advfirewall firewall add rule name=\"" + Edition.Prefix + "RegionLock\" dir=out action=block protocol=UDP remoteip=10.0.0.0,", c[0]);
         Assert.EndsWith("remoteip=10.0.0.100 program=\"E:\\x\\eFootball.exe\" description=\"d\"", c[1]);
     }
 

@@ -46,7 +46,9 @@ internal static class Installer
     {
         folder = Path.GetFullPath(folder);
         progress.Report((0, "Closing Laggy"));
-        StopLaggy();
+        StopLaggy(folder);
+        if (Existing()?.Folder is { } old && !Path.GetFullPath(old).TrimEnd('\\').Equals(folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+            StopLaggy(old); // an update into a new folder: the copy from the old one would keep the single-instance lock
 
         progress.Report((0.02, "Copying files"));
         Directory.CreateDirectory(folder);
@@ -130,7 +132,7 @@ internal static class Installer
     {
         var folder = Path.GetFullPath(Existing()?.Folder ?? DefaultFolder);
         progress.Report((0, "Closing Laggy"));
-        StopLaggy();
+        StopLaggy(folder);
         // Laggy was just closed, maybe in the middle of Game Mode, and won't start again to put that back: let it do so now,
         // and, when asked, undo every other Windows change it made too (its firewall rules, QoS policies, tweaks).
         var exe = Path.Combine(folder, "Laggy.exe");
@@ -165,13 +167,18 @@ internal static class Installer
     public static void Launch(string folder) =>
         Process.Start(new ProcessStartInfo(Path.Combine(folder, "Laggy.exe")) { UseShellExecute = true, WorkingDirectory = folder });
 
-    /// <summary>Laggy runs as administrator like this setup, so it can be closed. Its next start restores anything a match left on.</summary>
-    private static void StopLaggy()
+    /// <summary>
+    /// Closes the Laggy that runs from the install folder (as administrator, like this setup). Its next start restores
+    /// anything a match left on. A dev build running from elsewhere (also Laggy.exe) is left alone.
+    /// </summary>
+    private static void StopLaggy(string folder)
     {
+        var root = folder.TrimEnd('\\') + '\\';
         foreach (var p in Process.GetProcessesByName("Laggy"))
         {
             try
             {
+                if (p.MainModule?.FileName is not { } path || !path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;
                 p.Kill();
                 p.WaitForExit(5000);
             }

@@ -19,7 +19,7 @@ public interface IQosStore
     /// <summary>Removes the policies; false when PowerShell failed (the policies may still exist).</summary>
     Task<bool> RemoveAsync(IEnumerable<(string Name, string Store)> policies);
     /// <summary>Laggy policies that exist now, in both the temporary (ActiveStore) and the saved (localhost) store.</summary>
-    Task<List<(string Name, string Store)>> ListAsync(string prefix = "Laggy_");
+    Task<List<(string Name, string Store)>> ListAsync(string prefix = Edition.Prefix);
 }
 
 /// <summary>QoS policies through the NetQos PowerShell module (New-NetQosPolicy). Needs administrator rights.</summary>
@@ -74,7 +74,7 @@ public sealed partial class PowerShellQosStore : IQosStore
         return code == 0;
     }
 
-    public async Task<List<(string Name, string Store)>> ListAsync(string prefix = "Laggy_")
+    public async Task<List<(string Name, string Store)>> ListAsync(string prefix = Edition.Prefix)
     {
         var result = new List<(string, string)>();
         if (TweakEngine.ReadOnly) return result;

@@ -10,7 +10,9 @@ $version = ([xml](Get-Content (Join-Path $root 'Laggy.csproj'))).Project.Propert
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 if (Test-Path $zip) { Remove-Item $zip -Force }
 
-dotnet publish (Join-Path $root 'Laggy.csproj') -c Release -o $stage
+# LaggyInstaller=true: the installed edition (no DEV badge, %ProgramData%\Laggy); every other build is the dev edition.
+# Its own bin and obj folders, so the dev build in bin\Release stays the dev build.
+dotnet publish (Join-Path $root 'Laggy.csproj') -c Release -o $stage -p:LaggyInstaller=true "-p:OutDir=$out\installer-bin\" "-p:IntermediateOutputPath=$out\installer-obj\"
 if ($LASTEXITCODE -ne 0) { throw 'Publishing Laggy failed.' }
 Get-ChildItem $stage -Recurse -Filter *.pdb | Remove-Item -Force
 

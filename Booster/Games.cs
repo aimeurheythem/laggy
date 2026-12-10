@@ -151,7 +151,7 @@ internal static class Debloat
 /// <summary>A scheduled task that starts Laggy in the tray at sign-in, with administrator rights and no UAC prompt.</summary>
 internal static class StartupTask
 {
-    private const string Name = "Laggy";
+    private const string Name = Edition.AppId;
     private static string Tasks => Shell.Sys("schtasks.exe");
 
     public static bool Exists() => Shell.Run(Tasks, $"/Query /TN \"{Name}\"").Code == 0;

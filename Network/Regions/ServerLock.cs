@@ -20,7 +20,7 @@ public sealed class ServerPicks
 public static class ServerLock
 {
     public const string TweakId = "net.serverlock";
-    public const string RuleName = "Laggy_ServerLock";
+    public const string RuleName = Edition.Prefix + "ServerLock";
 
     private static NetSettings S => NetSettings.Current;
 

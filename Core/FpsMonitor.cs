@@ -14,7 +14,7 @@ public sealed record FpsReading(int Pid, string Name, double Fps, double FrameMs
 /// </summary>
 public sealed class FpsMonitor : IDisposable
 {
-    public const string SessionName = "Laggy_FpsMonitor";
+    public const string SessionName = Edition.Prefix + "FpsMonitor";
     private static readonly Guid Dxgi = new("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9");   // Microsoft-Windows-DXGI
     private static readonly Guid D3D9 = new("783ACA0A-790E-4D7F-8451-AA850511C6B9");   // Microsoft-Windows-D3D9
     private const int DxgiPresentStart = 42, DxgiPresentStop = 43, D3D9PresentStart = 1, D3D9PresentStop = 2;

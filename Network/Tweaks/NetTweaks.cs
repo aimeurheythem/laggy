@@ -9,7 +9,7 @@ namespace Laggy.Net;
 public sealed class DscpChange(Func<IQosStore> store, Func<IEnumerable<string>> exes) : IChange
 {
     private IQosStore qos => store();
-    public const string Prefix = "Laggy_DSCP_";
+    public const string Prefix = Edition.Prefix + "DSCP_";
     public const int Ef = 46;
 
     public static string PolicyName(string exe) => Prefix + PowerShellQosStore.Safe(exe);

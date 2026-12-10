@@ -11,7 +11,7 @@ namespace Laggy.Net;
 public static class TcpMatchBlock
 {
     public const string TweakId = "net.notcpmatch";
-    public const string RuleName = "Laggy_NoTcpMatch";
+    public const string RuleName = Edition.Prefix + "NoTcpMatch";
 
     /// <summary>The exe paths from My Games for every game whose config entry has TCP ports to block.</summary>
     public static List<(string Program, string Ports)> Targets() =>

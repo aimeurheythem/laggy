@@ -38,7 +38,7 @@ public class ServerLockTests
     public void Rule_blocks_udp_and_carries_the_ranges_in_its_description()
     {
         var cmd = ServerLockChange.Commands("out", ["1.2.3.0/24", "5.6.7.8"]);
-        Assert.Contains("name=\"Laggy_ServerLock\"", cmd);
+        Assert.Contains("name=\"" + Edition.Prefix + "ServerLock\"", cmd);
         Assert.Contains("dir=out action=block protocol=UDP remoteip=1.2.3.0/24,5.6.7.8", cmd);
         Assert.Contains("description=\"Laggy server lock: 1.2.3.0/24,5.6.7.8\"", cmd);
     }

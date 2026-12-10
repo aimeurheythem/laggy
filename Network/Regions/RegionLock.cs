@@ -18,7 +18,7 @@ namespace Laggy.Net;
 public static class RegionLock
 {
     public const string TweakId = "net.regionlock";
-    public const string RuleName = "Laggy_RegionLock";
+    public const string RuleName = Edition.Prefix + "RegionLock";
     /// <summary>Ranges per firewall rule, so no netsh command line gets near its length limit.</summary>
     internal const int PerRule = 100;
 
