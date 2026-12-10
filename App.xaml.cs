@@ -79,6 +79,16 @@ public partial class App : Application
             return;
         }
 
+        // Started by the setup program before it removes Laggy (after closing the running copy), with no window:
+        // --undo-all puts back every Windows change Laggy made, --undo-guard only what a cut-off Game Mode session left.
+        // Exit code 0 when everything was put back.
+        bool undoAll = e.Args.Contains("--undo-all");
+        if (undoAll || e.Args.Contains("--undo-guard"))
+        {
+            _ = UndoBeforeUninstall(undoAll);
+            return;
+        }
+
         _mutex = new Mutex(true, @"Global\Laggy.Instance", out bool first);
         _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Global\Laggy.Show");
         if (!first)
@@ -158,6 +168,40 @@ public partial class App : Application
         Cleanup();
         _main?.Close();
         Shutdown();
+    }
+
+    /// <summary>What Undo everything does, without its dialogs, for the setup program's uninstall.</summary>
+    private async Task UndoBeforeUninstall(bool all)
+    {
+        int failed = 0;
+        try
+        {
+            TweakEngine.ReadOnly = !new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
+            if (TweakEngine.ReadOnly) failed++;
+            else if (all)
+            {
+                foreach (var id in Backup.Ids)
+                    if (Catalog.All.FirstOrDefault(t => t.Id == id) is { } tweak && await TweakEngine.SetAsync(tweak, false) is { } error)
+                    {
+                        failed++;
+                        Log.Write($"Undo before uninstall: {id}: {error}");
+                    }
+                await Net.NetServices.Guard.RevertAllAsync();
+                if (Net.NetSettings.Current.Profile != null)
+                {
+                    Net.NetSettings.Current.Profile = null; // everything it changed was just undone
+                    Net.NetSettings.Current.Save();
+                }
+            }
+            else await Net.NetServices.Guard.RecoverAsync();
+        }
+        catch (Exception ex)
+        {
+            failed++;
+            Log.Write("Undo before uninstall: " + ex);
+        }
+        Log.Write($"Undo before uninstall ({(all ? "everything" : "Game Mode")}): " + (failed == 0 ? "done" : $"{failed} failed"));
+        Shutdown(failed == 0 ? 0 : 1);
     }
 
     private void Cleanup()

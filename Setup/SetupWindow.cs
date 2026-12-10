@@ -136,6 +136,7 @@ internal sealed class SetupWindow : Window
     {
         var page = new StackPanel();
         page.Children.Add(Header("Remove Laggy", "This removes Laggy's files, shortcuts and its start-with-Windows task."));
+        var undo = new CheckBox { Content = "Put back every change Laggy made to Windows", IsChecked = true, Style = (Style)Resources["Check"] };
         var data = new CheckBox { Content = "Also delete Laggy's settings, logs and backups", Style = (Style)Resources["Check"] };
         var warn = new TextBlock { Text = "Without the backups, Laggy can't undo its Windows changes later.", FontSize = 12, Foreground = _p.Caution, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(28, 6, 0, 0), Visibility = Visibility.Collapsed };
         data.Checked += (_, _) => warn.Visibility = Visibility.Visible;
@@ -143,13 +144,13 @@ internal sealed class SetupWindow : Window
         var dataBox = new StackPanel();
         dataBox.Children.Add(data);
         dataBox.Children.Add(warn);
-        page.Children.Add(Card(dataBox));
-        page.Children.Add(Note("Changes Laggy made to Windows stay as they are. To put them back first, open Laggy, go to Backup & Restore and choose Undo everything."));
+        page.Children.Add(Card(undo, dataBox));
+        page.Children.Add(Note("Putting back works like Undo everything in Backup & Restore: tweaks, firewall rules and QoS policies. Unticked, those stay as they are; a Game Mode session that was running is always ended."));
         Show(page);
         Commands(Button("Cancel", false, Close), Button("Remove", true, () =>
         {
-            bool deleteData = data.IsChecked == true; // read on the UI thread, before the worker starts
-            Work("Removing Laggy", p => Installer.Uninstall(deleteData, p), RemovedPage);
+            bool undoChanges = undo.IsChecked == true, deleteData = data.IsChecked == true; // read on the UI thread, before the worker starts
+            Work("Removing Laggy", p => Installer.Uninstall(undoChanges, deleteData, p), RemovedPage);
         }));
     }
 

@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Microsoft.Win32;
 
 namespace LaggySetup;
@@ -15,6 +17,8 @@ internal static class Installer
     public const string AppName = "Laggy";
     private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Laggy";
     private const string UninstallerName = "Uninstall Laggy.exe";
+    /// <summary>Every file setup put in the install folder, one relative path per line. Uninstall deletes only these.</summary>
+    private const string FileListName = "installed-files.txt";
 
     public static string DefaultFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), AppName);
@@ -46,6 +50,10 @@ internal static class Installer
 
         progress.Report((0.02, "Copying files"));
         Directory.CreateDirectory(folder);
+        // Laggy.exe runs as administrator, also from the start-with-Windows task: only administrators may change its files,
+        // wherever it's installed (a new folder on a second drive lets every user change it by default).
+        new DirectoryInfo(folder).SetAccessControl(AdminOnly(usersRead: true));
+        var installed = new List<string>(ReadFileList(folder)) { UninstallerName, FileListName }; // the old list too: files an older version left
         using (var zipStream = typeof(Installer).Assembly.GetManifestResourceStream("payload.zip")
             ?? throw new InvalidOperationException("This setup file has no Laggy inside. Build it again with build-installer.ps1."))
         using (var zip = new ZipArchive(zipStream, ZipArchiveMode.Read))
@@ -60,6 +68,7 @@ internal static class Installer
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 MakeRoom(target);
                 entry.ExtractToFile(target, true);
+                installed.Add(Path.GetRelativePath(folder, target));
                 progress.Report((0.02 + 0.83 * (i + 1) / files.Count, "Copying files"));
             }
         }
@@ -72,6 +81,7 @@ internal static class Installer
             MakeRoom(uninstaller);
             File.Copy(self, uninstaller, true);
         }
+        File.WriteAllLines(Path.Combine(folder, FileListName), installed.Distinct(StringComparer.OrdinalIgnoreCase));
         Shortcut(StartMenuLink, exe, folder);
         if (desktopShortcut) Shortcut(DesktopLink, exe, folder);
         else TryDelete(DesktopLink);
@@ -105,32 +115,50 @@ internal static class Installer
         if (code != 0 || !xml.Contains("<Command>")) return;
         var updated = System.Text.RegularExpressions.Regex.Replace(xml, "<Command>.*?</Command>",
             "<Command>" + System.Security.SecurityElement.Escape(exe) + "</Command>", System.Text.RegularExpressions.RegexOptions.Singleline);
-        var file = Path.Combine(Path.GetTempPath(), "laggy-startup-task.xml");
+        // In a folder only administrators can write to: from %TEMP%, another program could swap the file before schtasks reads it.
+        var dir = PrivateFolder();
+        var file = Path.Combine(dir, "laggy-startup-task.xml");
         File.WriteAllText(file, updated, System.Text.Encoding.Unicode);
         try { Run("schtasks.exe", $"/Create /TN \"{AppName}\" /XML \"{file}\" /F"); }
-        finally { TryDelete(file); }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
     }
 
-    public static void Uninstall(bool deleteData, IProgress<(double Part, string Step)> progress)
+    public static void Uninstall(bool undoChanges, bool deleteData, IProgress<(double Part, string Step)> progress)
     {
-        // Only ever a folder named Laggy: never the folder this setup happens to run from (Downloads, %TEMP%).
         var folder = Path.GetFullPath(Existing()?.Folder ?? DefaultFolder);
-        bool ours = Path.GetFileName(folder.TrimEnd('\\')).Equals(AppName, StringComparison.OrdinalIgnoreCase);
         progress.Report((0, "Closing Laggy"));
         StopLaggy();
+        // Laggy was just closed, maybe in the middle of Game Mode, and won't start again to put that back: let it do so now,
+        // and, when asked, undo every other Windows change it made too (its firewall rules, QoS policies, tweaks).
+        var exe = Path.Combine(folder, "Laggy.exe");
+        if (File.Exists(exe))
+        {
+            progress.Report((0.05, undoChanges ? "Putting back Laggy's changes to Windows" : "Ending Game Mode"));
+            if (Run(exe, undoChanges ? "--undo-all" : "--undo-guard", 180_000).Code != 0)
+                throw new InvalidOperationException("Laggy couldn't put back every change it made to Windows, so nothing was removed. "
+                    + $"Open Laggy, go to Backup & Restore and choose Undo everything, then try again, or untick \"Put back every change\" to keep them. Details are in {Path.Combine(DataFolder, "log.txt")}.");
+        }
         progress.Report((0.2, "Removing the start-with-Windows task"));
         Run("schtasks.exe", $"/Delete /TN \"{AppName}\" /F");
         progress.Report((0.35, "Removing shortcuts"));
         TryDelete(StartMenuLink);
         TryDelete(DesktopLink);
         progress.Report((0.5, "Removing files"));
-        if (ours) DeleteFolder(folder);
+        DeleteInstalled(folder);
         if (deleteData) DeleteFolder(DataFolder);
         progress.Report((0.95, "Removing Laggy from Apps"));
         Registry.LocalMachine.DeleteSubKeyTree(UninstallKey, false);
-        // The temporary copy Apps & features runs (Program.Main) goes after the next restart.
-        if (Environment.ProcessPath is { } self && Path.GetDirectoryName(self)!.TrimEnd('\\').Equals(Path.GetTempPath().TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+        // The temporary copy Apps & features runs (Program.Main) goes after the next restart, with its folder.
+        if (Environment.ProcessPath is { } self && Path.GetDirectoryName(self) is { } selfDir
+            && Path.GetFileName(selfDir).StartsWith(PrivatePrefix, StringComparison.OrdinalIgnoreCase)
+            && Path.GetDirectoryName(selfDir)!.Equals(PrivateParent, StringComparison.OrdinalIgnoreCase))
+        {
             DeleteAtReboot(self);
+            DeleteAtReboot(selfDir);
+        }
         progress.Report((1, "Done"));
     }
 
@@ -194,6 +222,108 @@ internal static class Installer
         }
     }
 
+    /// <summary>
+    /// The install folder's relative file list: the one written at install, or, for an install without one, what this
+    /// setup's payload holds. Never a guess from the folder itself, which may hold the user's own files.
+    /// </summary>
+    private static IEnumerable<string> ReadFileList(string folder)
+    {
+        var list = Path.Combine(folder, FileListName);
+        try
+        {
+            if (File.Exists(list)) return File.ReadAllLines(list).Where(l => l.Length > 0);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return [];
+    }
+
+    private static IEnumerable<string> PayloadFiles()
+    {
+        using var stream = typeof(Installer).Assembly.GetManifestResourceStream("payload.zip");
+        if (stream == null) return [];
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
+        return [.. zip.Entries.Where(e => e.Name.Length > 0).Select(e => e.FullName.Replace('/', '\\')), UninstallerName];
+    }
+
+    /// <summary>
+    /// Deletes only the files setup installed, then the folders left empty by that, deepest first, the install folder
+    /// last. A folder that still holds anything else (the user's own files) stays.
+    /// </summary>
+    private static void DeleteInstalled(string folder)
+    {
+        var root = folder.TrimEnd('\\') + '\\';
+        var names = ReadFileList(folder).ToList();
+        if (names.Count == 0) names = [.. PayloadFiles()];
+        var files = names.Select(n => Path.GetFullPath(Path.Combine(folder, n)))
+            .Where(f => f.StartsWith(root, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var pending = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // in use: gone after a restart
+        foreach (var file in files)
+        {
+            // Old copies MakeRoom moved aside are already set to go at the next restart.
+            if (Path.GetDirectoryName(file) is { } dir && Directory.Exists(dir))
+                foreach (var old in Directory.EnumerateFiles(dir, Path.GetFileName(file) + ".*.old")) pending.Add(old);
+            if (!File.Exists(file)) continue;
+            try
+            {
+                File.SetAttributes(file, FileAttributes.Normal);
+                File.Delete(file);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                DeleteAtReboot(file); // in use (this uninstaller, the dock DLL)
+                pending.Add(file);
+            }
+        }
+        var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in files)
+            for (var d = Path.GetDirectoryName(file); d != null && d.Length >= folder.TrimEnd('\\').Length; d = Path.GetDirectoryName(d))
+                dirs.Add(d.TrimEnd('\\'));
+        foreach (var dir in dirs.OrderByDescending(d => d.Length))
+        {
+            if (!Directory.Exists(dir)) continue;
+            try
+            {
+                if (Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Any(f => !pending.Contains(f))) continue;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; } // can't look inside: keep it
+            try { Directory.Delete(dir); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { DeleteAtReboot(dir); }
+        }
+    }
+
+    private const string PrivatePrefix = "LaggySetup-";
+
+    /// <summary>
+    /// Windows' own temp folder: users can create entries there but can't rename or delete anyone else's (unlike %TEMP%, or
+    /// a %ProgramData% folder a user could create before Laggy ever ran).
+    /// </summary>
+    private static string PrivateParent => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp");
+
+    /// <summary>
+    /// A new folder under Windows' temp folder that only administrators and SYSTEM can open, with a name nobody can guess.
+    /// For files this elevated setup runs or hands to Windows: in %TEMP%, any program of the user could swap them first.
+    /// </summary>
+    internal static string PrivateFolder()
+    {
+        var dir = new DirectoryInfo(Path.Combine(PrivateParent, PrivatePrefix + Guid.NewGuid().ToString("N")));
+        dir.Create(AdminOnly(usersRead: false));
+        return dir.FullName;
+    }
+
+    /// <summary>A folder ACL, not inherited from the parent: SYSTEM and administrators full control, users read-only or nothing.</summary>
+    private static DirectorySecurity AdminOnly(bool usersRead)
+    {
+        var security = new DirectorySecurity();
+        security.SetAccessRuleProtection(true, false);
+        void Allow(WellKnownSidType sid, FileSystemRights rights) =>
+            security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sid, null), rights,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        Allow(WellKnownSidType.LocalSystemSid, FileSystemRights.FullControl);
+        Allow(WellKnownSidType.BuiltinAdministratorsSid, FileSystemRights.FullControl);
+        if (usersRead) Allow(WellKnownSidType.BuiltinUsersSid, FileSystemRights.ReadAndExecute);
+        return security;
+    }
+
     private static void Shortcut(string link, string target, string folder)
     {
         var type = Type.GetTypeFromProgID("WScript.Shell") ?? throw new InvalidOperationException("Windows Script Host is missing, so shortcuts can't be made.");
@@ -219,8 +349,8 @@ internal static class Installer
     private static long FolderSize(string folder) =>
         Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
 
-    /// <summary>Runs a Windows tool with no input (a prompt gets end-of-input at once) and at most 30 seconds to finish.</summary>
-    private static (int Code, string Output) Run(string exe, string args)
+    /// <summary>Runs a Windows tool (or a full path) with no input (a prompt gets end-of-input at once) and a time limit, 30 seconds unless given.</summary>
+    private static (int Code, string Output) Run(string exe, string args, int timeoutMs = 30_000)
     {
         using var p = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, exe), args)
         {
@@ -229,7 +359,7 @@ internal static class Installer
         p.StandardInput.Close();
         var output = p.StandardOutput.ReadToEndAsync();
         var error = p.StandardError.ReadToEndAsync();
-        if (!p.WaitForExit(30_000))
+        if (!p.WaitForExit(timeoutMs))
         {
             try { p.Kill(); } catch (InvalidOperationException) { }
             return (-1, "");

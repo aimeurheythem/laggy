@@ -14,10 +14,11 @@ internal static class Program
             && Installer.Existing() is { } installed
             && Path.GetDirectoryName(self)!.Equals(installed.Folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
         {
-            var temp = Path.Combine(Path.GetTempPath(), "LaggyUninstall.exe");
             try
             {
-                File.Copy(self, temp, true);
+                // Not %TEMP%: this copy runs as administrator, and any program of the user could swap a file there first.
+                var temp = Path.Combine(Installer.PrivateFolder(), "LaggyUninstall.exe");
+                File.Copy(self, temp);
                 Process.Start(new ProcessStartInfo(temp, "--uninstall --temp") { UseShellExecute = true });
                 return;
             }
