@@ -15,6 +15,7 @@ internal sealed class Tray : IDisposable
     {
         var menu = new WinForms.ContextMenuStrip();
         menu.Items.Add("Open " + Edition.DisplayName, null, (_, _) => open());
+        menu.Items.Add("Launch eFootball", null, (_, _) => { open(); _ = GameLaunch.LaunchAsync(); });
         menu.Items.Add("Empty standby memory now", null, (_, _) => Booster.Clean("tray"));
         menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => exit());

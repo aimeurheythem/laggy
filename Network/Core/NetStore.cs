@@ -105,6 +105,8 @@ public sealed class NetSettings
     public ProfileState? Profile { get; set; }
     /// <summary>What the last one-click Boost changed (null after Undo).</summary>
     public BoostState? Boost { get; set; }
+    /// <summary>A game launched from the Dashboard: what it turned on for this game session (null when none).</summary>
+    public LaunchSession? Launched { get; set; }
     /// <summary>Reports tab: a short ping test every hour while Laggy runs (never during a game).</summary>
     public bool HourlyEnabled { get; set; }
     public bool GuardPauseOneDrive { get; set; } = true;

@@ -67,4 +67,34 @@ public class MatchDetectorTests
         Assert.Equal(MatchChange.None, d.Update(new() { [Madrid] = 90 }, 2)); // the counter was cleared and refilled
         Assert.Equal(45, d.Rate);
     }
+
+    [Fact]
+    public void Two_streams_side_by_side_still_start_a_match()
+    {
+        // A peer-to-peer opponent and a relay, each steady, the busier one changing every second: before, the streak
+        // reset whenever the busiest address changed, so the match was never seen.
+        var d = new MatchDetector();
+        var peer = IPAddress.Parse("41.108.191.44");
+        long m = 0, p = 0;
+        Assert.Equal(MatchChange.None, d.Update(new() { [Madrid] = m += 60, [peer] = p += 50 }, 1));
+        Assert.Equal(MatchChange.None, d.Update(new() { [Madrid] = m += 50, [peer] = p += 60 }, 1));
+        Assert.Equal(MatchChange.Started, d.Update(new() { [Madrid] = m += 60, [peer] = p += 50 }, 1));
+    }
+
+    [Fact]
+    public void A_match_that_moves_to_another_address_stays_one_match()
+    {
+        var d = new MatchDetector();
+        var relay = IPAddress.Parse("3.33.154.237");
+        long m = 0, r = 0;
+        MatchChange Step(long addMadrid, long addRelay) => d.Update(new() { [Madrid] = m += addMadrid, [relay] = r += addRelay }, 1);
+        Step(100, 0);
+        Step(100, 0);
+        Assert.Equal(MatchChange.Started, Step(100, 0));
+        Step(0, 100);                                      // Madrid quiet 1 s, relay busy 1 s
+        Step(0, 100);
+        Assert.Equal(MatchChange.Switched, Step(0, 100)); // relay steady 3 s while Madrid is quiet: same match, new address
+        Assert.Equal(relay, d.Server);
+        Assert.Equal(MatchChange.None, Step(0, 100));
+    }
 }

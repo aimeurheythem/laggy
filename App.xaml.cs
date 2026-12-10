@@ -116,6 +116,8 @@ public partial class App : Application
         _ = Task.Run(Net.NetServices.Guard.StartAsync); // leftover check runs PowerShell: keep it off the UI thread
         Net.NetServices.Live.MatchEnded += id => Dispatcher.InvokeAsync(() => ServerLockSync.AfterMatch(id));
         Net.NetServices.Live.Apply();
+        GameLaunch.Resume();
+        ServerLockSync.RefreshStale(Dispatcher);
         Net.NetServices.Hourly.Apply();
         FpsOverlay.Apply();
         // Installed games go into My Games by themselves (list only; their boosts stay off until turned on).

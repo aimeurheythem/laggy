@@ -19,6 +19,11 @@ public interface ITrafficMonitor : IDisposable
     List<AppTraffic> Sample(string owner);
     /// <summary>Public remote addresses the given processes exchanged UDP packets with, by packet count.</summary>
     Dictionary<IPAddress, long> UdpPeers(IReadOnlyCollection<int> pids);
+    /// <summary>
+    /// Public remote addresses the given processes exchanged TCP data with, by send/receive count, leaving out web ports
+    /// 80 and 443 (logins, store, downloads). A match over a TCP relay shows here and not in <see cref="UdpPeers"/>.
+    /// </summary>
+    Dictionary<IPAddress, long> TcpPeers(IReadOnlyCollection<int> pids) => [];
     /// <summary>Starts timing every UDP packet to and from one address (the match server); null stops.</summary>
     void WatchPeer(IPAddress? peer);
     /// <summary>The watched address's packet rates and the longest gap between arrivals since the previous call.</summary>
@@ -40,7 +45,7 @@ public sealed class EtwTrafficMonitor : ITrafficMonitor
 
     private readonly object _gate = new();
     private readonly Dictionary<int, Counts> _byPid = [];
-    private readonly Dictionary<(int Pid, IPAddress Peer), long> _udpPeers = [];
+    private readonly Dictionary<(int Pid, IPAddress Peer), long> _udpPeers = [], _tcpPeers = [];
     private TraceEventSession? _session;
     private Thread? _thread;
     private volatile IPAddress? _watch;
@@ -75,8 +80,16 @@ public sealed class EtwTrafficMonitor : ITrafficMonitor
             var session = new TraceEventSession(SessionName) { StopOnDispose = true, BufferSizeMB = 16 };
             session.EnableKernelProvider(KernelTraceEventParser.Keywords.NetworkTCPIP);
             var kernel = session.Source.Kernel;
-            kernel.TcpIpSend += d => Add(d.ProcessID, d.size, 0);
-            kernel.TcpIpRecv += d => Add(d.ProcessID, 0, d.size);
+            kernel.TcpIpSend += d =>
+            {
+                Add(d.ProcessID, d.size, 0);
+                if (AddTcp(d.ProcessID, d.daddr, d.dport, d.saddr, d.sport) is { } peer) Time(peer, d.TimeStampRelativeMSec, false);
+            };
+            kernel.TcpIpRecv += d =>
+            {
+                Add(d.ProcessID, 0, d.size);
+                if (AddTcp(d.ProcessID, d.saddr, d.sport, d.daddr, d.dport) is { } peer) Time(peer, d.TimeStampRelativeMSec, true);
+            };
             kernel.TcpIpSendIPV6 += d => Add(d.ProcessID, d.size, 0);
             kernel.TcpIpRecvIPV6 += d => Add(d.ProcessID, 0, d.size);
             kernel.UdpIpSend += d =>
@@ -151,6 +164,7 @@ public sealed class EtwTrafficMonitor : ITrafficMonitor
             _users = 0;
             _byPid.Clear();
             _udpPeers.Clear();
+            _tcpPeers.Clear();
             _owners.Clear();
         }
         if (session == null) return;
@@ -181,6 +195,22 @@ public sealed class EtwTrafficMonitor : ITrafficMonitor
             if (_udpPeers.Count > 4096) _udpPeers.Clear();
             _udpPeers[(pid, peer)] = _udpPeers.GetValueOrDefault((pid, peer)) + 1;
         }
+    }
+
+    /// <summary>
+    /// Counts one TCP send or receive by its remote end: the public one of the two addresses (the event's own field order
+    /// isn't relied on). Web ports are left out. Returns the remote address when it was counted.
+    /// </summary>
+    private IPAddress? AddTcp(int pid, IPAddress? a, int aPort, IPAddress? b, int bPort)
+    {
+        var (peer, port) = a != null && !Pinger.IsPrivate(a) ? (a, aPort) : (b, bPort);
+        if (pid <= 0 || peer == null || Pinger.IsPrivate(peer) || port is 80 or 443) return null;
+        lock (_gate)
+        {
+            if (_tcpPeers.Count > 4096) _tcpPeers.Clear();
+            _tcpPeers[(pid, peer)] = _tcpPeers.GetValueOrDefault((pid, peer)) + 1;
+        }
+        return peer;
     }
 
     public List<AppTraffic> Sample(string owner)
@@ -244,11 +274,15 @@ public sealed class EtwTrafficMonitor : ITrafficMonitor
         lock (_gate) return _clock.Take();
     }
 
-    public Dictionary<IPAddress, long> UdpPeers(IReadOnlyCollection<int> pids)
+    public Dictionary<IPAddress, long> UdpPeers(IReadOnlyCollection<int> pids) => Peers(_udpPeers, pids);
+
+    public Dictionary<IPAddress, long> TcpPeers(IReadOnlyCollection<int> pids) => Peers(_tcpPeers, pids);
+
+    private Dictionary<IPAddress, long> Peers(Dictionary<(int Pid, IPAddress Peer), long> table, IReadOnlyCollection<int> pids)
     {
         var result = new Dictionary<IPAddress, long>();
         lock (_gate)
-            foreach (var ((pid, peer), n) in _udpPeers)
+            foreach (var ((pid, peer), n) in table)
                 if (pids.Contains(pid)) result[peer] = result.GetValueOrDefault(peer) + n;
         return result;
     }

@@ -75,9 +75,11 @@ internal sealed class LiveTab : NetTab
     private static UIElement ServerBanner(RunningGame game, string address, string? place)
     {
         var (preferred, inIt) = NetUi.ServerRegion(game.Id, place);
+        // A peer-to-peer opponent's home isn't a server region: no "not Madrid" warning for it.
+        if (Live.ServerPath == Peers.Label(PeerKind.Player)) inIt = null;
         var color = inIt switch { true => Theme.Good, false => Theme.Caution, null => Theme.Fg };
         var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
-        panel.Children.Add(new TextBlock { Text = "Match server", FontFamily = Theme.Display, FontSize = 13, Foreground = Theme.Sub });
+        panel.Children.Add(new TextBlock { Text = Live.ServerPath ?? "Match server", FontFamily = Theme.Display, FontSize = 13, Foreground = Theme.Sub });
         panel.Children.Add(new TextBlock { Text = place ?? "Finding the city…", FontFamily = Theme.Display, FontSize = 30, FontWeight = FontWeights.SemiBold, Foreground = color, TextWrapping = TextWrapping.Wrap });
         panel.Children.Add(new TextBlock
         {
@@ -120,8 +122,9 @@ internal sealed class LiveTab : NetTab
         }
         string serverLine = Live.ServerNote != null ? "Game server unknown: " + Live.ServerNote
             : Live.ServerSilent ? $"The game server {Live.ServerAddress}{(Live.ServerPlace is { } sp ? " (" + sp + ")" : "")} doesn't answer ping, so its delay can't be measured. The graph shows the internet target instead: that ms is not your ping to the game. Game packets below show if the match itself stalls."
-            : targets.Any(t => t.Name == "Game server") ? $"Game server {targets.First(t => t.Name == "Game server").Address}" + (Live.ServerPlace is { } p ? ", " + p : "")
+            : Live.ServerAddress is { } sa && targets.Any(t => t.Address.ToString() == sa) ? $"{Live.ServerPath ?? "Game server"} {sa}" + (Live.ServerPlace is { } p ? ", " + p : "")
             : "Game server unknown.";
+        if (Live.ServerTcp) serverLine += ". This match runs over TCP (a relay), the laggiest path: a firewall block on its usual UDP server can cause that.";
         if (Live.InMatch) rows.Add(NetUi.Status(NetUi.GlyphOk, Theme.Good, $"Watching {game.Name}", serverLine));
         else rows.Add(Ui.Row(serverLine, null, null, ""));
 
@@ -199,7 +202,8 @@ internal sealed class LiveTab : NetTab
     {
         var main = s.Targets.LastOrDefault();
         var parts = new List<string>();
-        if (s.ServerPlace != null || s.Server != null) parts.Add("Server " + (s.ServerPlace ?? s.Server));
+        if (s.ServerPlace != null || s.Server != null)
+            parts.Add((s.Path ?? "Server") + " " + (s.ServerPlace ?? s.Server) + (s.Tcp ? " over TCP" : "") + (s.Switches > 0 ? $", moved {NetUi.Plural(s.Switches, "time")}" : ""));
         if (main is { Stats.Answered: true }) parts.Add($"{main.Name.ToLowerInvariant()} {NetUi.Ms(main.Stats.Median)} median, {NetUi.Pct(main.Stats.LossPercent)} lost");
         if (s.PacketsPerSecond is { } pps)
             parts.Add($"game packets {pps:0} a second, " + (s.Stalls == 0 ? "no stalls" : $"{NetUi.Plural(s.Stalls, "stall")} (longest {s.LongestGapMs:0} ms)"));

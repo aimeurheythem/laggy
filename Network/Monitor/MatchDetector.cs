@@ -2,12 +2,13 @@ using System.Net;
 
 namespace Laggy.Net;
 
-public enum MatchChange { None, Started, Ended }
+public enum MatchChange { None, Started, Ended, Switched }
 
 /// <summary>
-/// Tells when a match starts and ends from the game's UDP packet counts per remote address (ETW, counts only). A match
-/// is a steady packet stream with one server; menus and matchmaking send far fewer packets. The server of each match is
-/// the address of that stream, so a new match with a new server is seen as a new match.
+/// Tells when a match starts and ends from the game's packet counts per remote address (ETW, counts only; UDP, plus TCP
+/// outside web ports for matches over a TCP relay). A match is a steady packet stream with one address; menus and
+/// matchmaking send far fewer packets. A new match with a new server is a new match; a match whose stream moves to another
+/// address (peer to peer falling back to a relay) stays the same match.
 /// </summary>
 public sealed class MatchDetector
 {
@@ -18,11 +19,16 @@ public sealed class MatchDetector
     /// <summary>Seconds of a steady stream before it counts as a match (short enough to show the server on the accept screen), and of quiet before it's over.</summary>
     public const double StartSeconds = 3, EndSeconds = 10;
 
-    private Dictionary<IPAddress, long> _last = [];
-    private IPAddress? _candidate;
-    private double _busy, _quiet;
+    /// <summary>Seconds of quiet on the current address before a steady stream with another address takes over the match.</summary>
+    public const double SwitchSeconds = 2;
 
-    /// <summary>The current match's server, or null between matches.</summary>
+    private Dictionary<IPAddress, long> _last = [];
+    /// <summary>How long each address has had a steady stream, without a break. Every address keeps its own streak, so two
+    /// streams side by side (a peer-to-peer opponent and a relay, or a server and a probe) don't keep resetting each other.</summary>
+    private Dictionary<IPAddress, double> _busy = [];
+    private double _quiet;
+
+    /// <summary>The current match's other end (server, relay or peer-to-peer opponent), or null between matches.</summary>
     public IPAddress? Server { get; private set; }
     /// <summary>The server's packet rate at the last check.</summary>
     public double Rate { get; private set; }
@@ -37,28 +43,31 @@ public sealed class MatchDetector
             return (d < 0 ? c.Value : d) / seconds;
         });
         _last = counts;
+        _busy = rates.Where(r => r.Value >= StartRate).ToDictionary(r => r.Key, r => _busy.GetValueOrDefault(r.Key) + seconds);
+
+        IPAddress? Steady(IPAddress? except) => _busy.Where(b => b.Value >= StartSeconds && !b.Key.Equals(except))
+            .OrderByDescending(b => rates[b.Key]).Select(b => b.Key).FirstOrDefault();
 
         if (Server == null)
         {
-            var top = rates.Where(r => r.Value >= StartRate).OrderByDescending(r => r.Value).Select(r => r.Key).FirstOrDefault();
-            if (top == null)
-            {
-                _candidate = null;
-                _busy = 0;
-                return MatchChange.None;
-            }
-            _busy = top.Equals(_candidate) ? _busy + seconds : seconds;
-            _candidate = top;
-            if (_busy < StartSeconds) return MatchChange.None;
+            if (Steady(null) is not { } top) return MatchChange.None;
             Server = top;
             Rate = rates[top];
-            _candidate = null;
-            _busy = _quiet = 0;
+            _quiet = 0;
             return MatchChange.Started;
         }
 
         Rate = rates.GetValueOrDefault(Server);
         _quiet = Rate < EndRate ? _quiet + seconds : 0;
+        // The match moved: this address went quiet while another has a steady stream (a peer-to-peer match falling back
+        // to a relay, or the game changing server). Same match, new address.
+        if (_quiet >= SwitchSeconds && Steady(Server) is { } moved)
+        {
+            Server = moved;
+            Rate = rates[moved];
+            _quiet = 0;
+            return MatchChange.Switched;
+        }
         if (_quiet < EndSeconds) return MatchChange.None;
         Server = null;
         _quiet = 0;

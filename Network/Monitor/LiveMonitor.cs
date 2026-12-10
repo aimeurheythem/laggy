@@ -7,7 +7,7 @@ namespace Laggy.Net;
 /// <summary>A target pinged once per second during a match.</summary>
 public sealed class LiveTarget(string name, IPAddress address)
 {
-    public string Name { get; } = name;
+    public string Name { get; set; } = name;
     public IPAddress Address { get; } = address;
     public RollingStats History { get; } = new();
     public List<double?> All { get; } = [];
@@ -42,6 +42,12 @@ public sealed class MatchSession
     public string GameId { get; set; } = "";
     public string? Server { get; set; }
     public string? ServerPlace { get; set; }
+    /// <summary>What the other end was: "Game server", "Opponent (peer to peer)" or "Relay (...)". Null in older sessions.</summary>
+    public string? Path { get; set; }
+    /// <summary>True when the match ran over TCP (a TCP relay), not UDP.</summary>
+    public bool Tcp { get; set; }
+    /// <summary>How often the match's stream moved to another address (peer to peer falling back to a relay, say).</summary>
+    public int Switches { get; set; }
     public List<SessionTarget> Targets { get; set; } = [];
     public List<Spike> Spikes { get; set; } = [];
     /// <summary>Game packets from the server: typical rate, stalls (long gaps with nothing arriving), longest gap. Null when not measured.</summary>
@@ -164,6 +170,9 @@ public sealed class LiveMonitor(IGameDetector games, IPinger pinger, ITrafficMon
     public DateTime? MatchEndedAt => _endedAt;
     public string? ServerPlace => _session?.ServerPlace;
     public string? ServerAddress => _session?.Server;
+    /// <summary>What the match's other end is ("Game server", "Opponent (peer to peer)", "Relay (...)"), and whether it runs over TCP.</summary>
+    public string? ServerPath => _session?.Path;
+    public bool ServerTcp => _session?.Tcp == true;
     /// <summary>Why the game server can't be found (no administrator rights), or null.</summary>
     public string? ServerNote { get; private set; }
 
@@ -323,9 +332,15 @@ public sealed class LiveMonitor(IGameDetector games, IPinger pinger, ITrafficMon
         {
             if (second % 2 == 0) _heavyApp = SpikeRules.HeavyApp(traffic.Sample(nameof(LiveMonitor)), game.Pids.ToHashSet(), _uploadMbps);
             // Every second, so a new match's server shows within about 3 seconds, while the accept screen is still up.
-            switch (_detector.Update(traffic.UdpPeers(game.Pids), 1))
+            // UDP and TCP together: when firewall rules or the network push a match onto a TCP relay, it's still a match.
+            var udp = traffic.UdpPeers(game.Pids);
+            var tcp = traffic.TcpPeers(game.Pids);
+            var counts = new Dictionary<IPAddress, long>(udp);
+            foreach (var (a, n) in tcp) counts[a] = counts.GetValueOrDefault(a) + n;
+            switch (_detector.Update(counts, 1))
             {
-                case MatchChange.Started: BeginMatch(_detector.Server, t); break;
+                case MatchChange.Started: BeginMatch(_detector.Server, t, IsTcp(_detector.Server, udp, tcp)); break;
+                case MatchChange.Switched: SwitchServer(_detector.Server!, IsTcp(_detector.Server, udp, tcp)); break;
                 case MatchChange.Ended: EndMatch(); break;
             }
         }
@@ -393,13 +408,16 @@ public sealed class LiveMonitor(IGameDetector games, IPinger pinger, ITrafficMon
         }
     }
 
+    private static bool IsTcp(IPAddress? a, Dictionary<IPAddress, long> udp, Dictionary<IPAddress, long> tcp) =>
+        a != null && tcp.GetValueOrDefault(a) > udp.GetValueOrDefault(a);
+
     private IPAddress? InternetAddress() => IPAddress.TryParse(config().RouteTarget, out var far) ? far : null;
 
     private LiveTarget? NewTarget(string name, IPAddress? address, int port = 443) =>
         address == null ? null : new LiveTarget(name, address) { Port = port, Tcp = _tcpOnly.Contains(address) };
 
     /// <summary>A match started (its server, or null without ETW): a new session and a fresh graph that starts at 0.</summary>
-    private void BeginMatch(IPAddress? server, double t)
+    private void BeginMatch(IPAddress? server, double t, bool tcp = false)
     {
         var game = _game;
         if (game == null) return;
@@ -409,12 +427,13 @@ public sealed class LiveMonitor(IGameDetector games, IPinger pinger, ITrafficMon
             _session = new MatchSession
             {
                 Start = now, Hour = now.Hour, TimeOfDay = Snapshot.PartOfDay(now.Hour), Game = game.Name, GameId = game.Id,
-                Server = server?.ToString(),
+                Server = server?.ToString(), Tcp = tcp,
+                Path = server == null ? null : Peers.Label(Peers.Of(server.ToString(), null)),
             };
             _router = NewTarget("Your router", _gateway, 80);
             _isp = NewTarget("Your ISP", _ispHop);
             _internet = InternetAddress() is { } far ? NewTarget("Internet (" + far + ")", far) : null;
-            _server = server == null ? null : new LiveTarget("Game server", server);
+            _server = server == null ? null : new LiveTarget(_session.Path!, server);
             _t0 = t;
             _spikeRun = 0;
             _heavyApp = null;
@@ -425,22 +444,59 @@ public sealed class LiveMonitor(IGameDetector games, IPinger pinger, ITrafficMon
         Changed?.Invoke();
         if (server == null) return;
         traffic.WatchPeer(server);
-        Log.Write($"Live monitor: {game.Name} match started, server {server} ({_detector.Rate:0} packets a second)");
-        _ = Task.Run(async () =>
-        {
-            var info = await geo.LookupAsync(server).ConfigureAwait(false);
-            bool current;
-            lock (_gate)
-            {
-                current = _session != null && _session.Server == server.ToString();
-                if (current) _session!.ServerPlace = info?.Text;
-            }
-            LearnedServers.Add(game.Id, server.ToString(), info?.Text);
-            // Shown right away, so the server is known while the game's accept screen is still up.
-            if (current) Tray.Notify($"{game.Name} match server", info?.Text is { } place ? $"{place}\n{server}" : server.ToString());
-            Changed?.Invoke();
-        });
+        Log.Write($"Live monitor: {game.Name} match started, {Describe(server, tcp)} ({_detector.Rate:0} packets a second)");
+        Learn(game, server);
     }
+
+    private static string Describe(IPAddress server, bool tcp) => $"server {server}" + (tcp ? " over TCP" : "");
+
+    /// <summary>The match's stream moved to another address: same session and graph, new server target.</summary>
+    private void SwitchServer(IPAddress server, bool tcp)
+    {
+        var game = _game;
+        if (game == null || !_inMatch) return;
+        lock (_gate)
+        {
+            if (_session == null) return;
+            _session.Server = server.ToString();
+            _session.ServerPlace = null;
+            _session.Path = Peers.Label(Peers.Of(server.ToString(), null));
+            _session.Tcp |= tcp;
+            _session.Switches++;
+            // Stalls and rates so far stay with the match; only the per-address clock restarts (WatchPeer below).
+            _server = new LiveTarget(_session.Path, server);
+        }
+        traffic.WatchPeer(server);
+        Log.Write($"Live monitor: {game.Name} match moved to {Describe(server, tcp)} ({_detector.Rate:0} packets a second)");
+        Changed?.Invoke();
+        Learn(game, server);
+    }
+
+    /// <summary>Looks the address up, labels it (server, relay or peer-to-peer opponent) and remembers it for the Servers tab.</summary>
+    private void Learn(RunningGame game, IPAddress server) => _ = Task.Run(async () =>
+    {
+        var info = await geo.LookupAsync(server).ConfigureAwait(false);
+        bool current;
+        string label = Peers.Label(Peers.Of(server.ToString(), info?.Text));
+        lock (_gate)
+        {
+            current = _session != null && _session.Server == server.ToString();
+            if (current)
+            {
+                _session!.ServerPlace = info?.Text;
+                _session.Path = label;
+                if (_server != null && _server.Address.Equals(server)) _server.Name = label;
+            }
+        }
+        LearnedServers.Add(game.Id, server.ToString(), info?.Text);
+        if (current)
+        {
+            Log.Write($"Live monitor: {game.Name} match is on {label}" + (info?.Text is { } p ? $", {p}" : ""));
+            // Shown right away, so the server is known while the game's accept screen is still up.
+            Tray.Notify($"{game.Name}: {label}", info?.Text is { } place ? $"{place}\n{server}" : server.ToString());
+        }
+        Changed?.Invoke();
+    });
 
     /// <summary>The match's packets stopped: save it and keep its graph on screen, stopped, until the next match.</summary>
     private void EndMatch()

@@ -36,6 +36,8 @@ public sealed class DashboardPage(MainWindow window) : PageBase
         _scope = Scope();
         _scope.Margin = new Thickness(6);
         _restart = RestartBar();
+        _launchTile = new LaunchCard();
+        GameLaunch.Changed += _launchTile.Update;
 
         _health = new StackPanel();
         _healthTile = Tile("Health check", _health);
@@ -68,8 +70,8 @@ public sealed class DashboardPage(MainWindow window) : PageBase
         _bento = new Grid { Margin = new Thickness(-6) };
         _bento.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
         _bento.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
-        for (int i = 0; i < 9; i++) _bento.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        foreach (var tile in new FrameworkElement[] { _restart, _pcRow1, _pcRow2, _pcRow3, _healthTile, _setupTile, _areasTile, _pcTile, _winsTile })
+        for (int i = 0; i < 10; i++) _bento.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        foreach (var tile in new FrameworkElement[] { _launchTile, _restart, _pcRow1, _pcRow2, _pcRow3, _healthTile, _setupTile, _areasTile, _pcTile, _winsTile })
             _bento.Children.Add(tile);
         Arrange(wide: true);
         // Two columns when there's room; one column on a narrow window.
@@ -83,6 +85,7 @@ public sealed class DashboardPage(MainWindow window) : PageBase
 
     public override void Shown()
     {
+        _launchTile.Update();
         UpdateSetup();
         UpdateAreas();
         UpdateRestart();
@@ -457,6 +460,9 @@ public sealed class DashboardPage(MainWindow window) : PageBase
         };
     }
 
+    /// <summary>The eFootball launch card at the top of the page.</summary>
+    private LaunchCard _launchTile = null!;
+
     // ---------------------------------------------------------------- restart
 
     private Border RestartBar()
@@ -604,29 +610,30 @@ public sealed class DashboardPage(MainWindow window) : PageBase
             Grid.SetRowSpan(tile, rowSpan);
         }
         // The PC Manager rows span the whole width; inside them the tiles sit side by side or stack.
-        Place(_restart, 0, 0, 2);
-        Place(_pcRow1, 1, 0, 2);
-        Place(_pcRow2, 2, 0, 2);
+        Place(_launchTile, 0, 0, 2);
+        Place(_restart, 1, 0, 2);
+        Place(_pcRow1, 2, 0, 2);
+        Place(_pcRow2, 3, 0, 2);
         ArrangeRow(_pcRow1, [_boostTile, _scope], [1, 1.75], wide);
         ArrangeRow(_pcRow2, [_startupTile, _procTile], [1, 1], wide);
         ArrangeRow(_pcRow3, [_storageTile, _protectTile], [1, 1], wide);
         if (wide)
         {
-            Place(_pcRow3, 3, 0);
-            Place(_setupTile, 3, 1);
-            Place(_healthTile, 4, 0, 1, 2);
-            Place(_areasTile, 4, 1);
-            Place(_pcTile, 5, 1);
-            Place(_winsTile, 6, 0, 2);
+            Place(_pcRow3, 4, 0);
+            Place(_setupTile, 4, 1);
+            Place(_healthTile, 5, 0, 1, 2);
+            Place(_areasTile, 5, 1);
+            Place(_pcTile, 6, 1);
+            Place(_winsTile, 7, 0, 2);
         }
         else
         {
-            Place(_pcRow3, 3, 0, 2);
-            Place(_healthTile, 4, 0, 2);
-            Place(_setupTile, 5, 0, 2);
-            Place(_areasTile, 6, 0, 2);
-            Place(_pcTile, 7, 0, 2);
-            Place(_winsTile, 8, 0, 2);
+            Place(_pcRow3, 4, 0, 2);
+            Place(_healthTile, 5, 0, 2);
+            Place(_setupTile, 6, 0, 2);
+            Place(_areasTile, 7, 0, 2);
+            Place(_pcTile, 8, 0, 2);
+            Place(_winsTile, 9, 0, 2);
         }
         // Tiles in the right column fill their cell, so the two columns end level.
         _setupTile.VerticalAlignment = _areasTile.VerticalAlignment = _pcTile.VerticalAlignment = VerticalAlignment.Stretch;

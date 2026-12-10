@@ -415,6 +415,8 @@
 
         <!-- Rows of a group: no own chrome, hover tint only -->
         <Style x:Key="AppRow" TargetType="ListBoxItem">
+            <!-- Without this, text with no colour of its own (the app name) takes Windows' default black. -->
+            <Setter Property="Foreground" Value="{x:Static z:Theme.Fg}"/>
             <Setter Property="Padding" Value="0"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>

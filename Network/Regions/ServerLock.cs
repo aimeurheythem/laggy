@@ -80,7 +80,8 @@ public static class ServerLock
     public static bool AbsorbNew(string gameId)
     {
         if (S.ServerLock.GetValueOrDefault(gameId) is not { Only: { } only } p) return false;
-        var fresh = Servers(gameId).Select(s => s.Address).Where(a => a != only && !p.Blocked.Contains(a)).ToList();
+        var fresh = Servers(gameId).Where(s => Peers.Of(s.Address, s.Place) == PeerKind.Server)
+            .Select(s => s.Address).Where(a => a != only && !p.Blocked.Contains(a)).ToList();
         if (fresh.Count == 0) return false;
         p.Blocked.AddRange(fresh);
         S.Save();
@@ -94,12 +95,20 @@ public static class ServerLock
     /// A blocked server's whole /24 is blocked, so the servers next to it go too, unless a server the user keeps is in
     /// the same /24: then only that address. Sorted, so the same picks always give the same rule.
     /// </summary>
-    internal static List<string> Ranges(IReadOnlyDictionary<string, ServerPicks> picks, IReadOnlyDictionary<string, List<LearnedServer>> learned)
+    /// <remarks>
+    /// Opponents (peer-to-peer matches run on their home line) and relays (Amazon Global Accelerator, where the game goes
+    /// when a direct connection fails) are never blocked, even when picked or added by "only this server": blocking them
+    /// cuts the match, and blocking a player's /24 blocks everyone on that ISP.
+    /// </remarks>
+    internal static List<string> Ranges(IReadOnlyDictionary<string, ServerPicks> picks, IReadOnlyDictionary<string, List<LearnedServer>> learned,
+        Func<string, string?, PeerKind>? kind = null)
     {
+        kind ??= (a, place) => Peers.Of(a, place);
         var result = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var (game, p) in picks)
         {
-            var blocked = p.Blocked.Where(a => a != p.Only && IsV4(a)).ToHashSet();
+            var places = (learned.GetValueOrDefault(game) ?? []).GroupBy(s => s.Address).ToDictionary(g => g.Key, g => g.First().Place);
+            var blocked = p.Blocked.Where(a => a != p.Only && IsV4(a) && kind(a, places.GetValueOrDefault(a)) == PeerKind.Server).ToHashSet();
             var kept = (learned.GetValueOrDefault(game) ?? []).Select(s => s.Address).Where(a => !blocked.Contains(a))
                 .Append(p.Only).OfType<string>().Where(IsV4).Select(Prefix).ToHashSet();
             foreach (var a in blocked) result.Add(kept.Contains(Prefix(a)) ? a : Prefix(a) + ".0/24");
@@ -144,6 +153,9 @@ internal static class FirewallRule
         if (NetServices.Games.Find() is { } game && NetServices.Config.Game(game.Id) is { } def && uses(def))
             throw new InvalidOperationException($"Close {game.Name} first: changing this during a match could drop it.");
     }
+
+    /// <summary>True when at least one rule with this name exists.</summary>
+    public static bool Exists(string name) => Shell.Run(Netsh, $"advfirewall firewall show rule name=\"{name}\"", 15_000).Item1 == 0;
 
     /// <summary>Deletes every rule with this name; "no rules match" when there are none is fine.</summary>
     public static void Delete(string name) => Shell.Run(Netsh, $"advfirewall firewall delete rule name=\"{name}\"", 15_000);

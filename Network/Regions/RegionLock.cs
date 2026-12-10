@@ -189,6 +189,21 @@ internal sealed class RangeList(string url, string file, string owner, Func<Json
         return list;
     }
 
+    private (DateTime Stamp, List<(string Scope, string Prefix)>? Prefixes) _saved;
+
+    /// <summary>The saved list's prefixes, parsed again only when the file changes; null when it was never downloaded or can't be read.</summary>
+    internal List<(string Scope, string Prefix)>? Saved()
+    {
+        try
+        {
+            if (!File.Exists(CachePath)) return null;
+            var stamp = File.GetLastWriteTimeUtc(CachePath);
+            if (_saved.Stamp != stamp) _saved = (stamp, Parse(File.ReadAllText(CachePath)).Prefixes);
+            return _saved.Prefixes;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
+    }
+
     private (DateTime Stamp, string? Token) _cachedToken;
 
     /// <summary>The saved list's version stamp, read again only when the file changes (the On/Off check runs often).</summary>

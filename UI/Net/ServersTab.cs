@@ -110,7 +110,8 @@ internal sealed class ServersTab : NetTab
         _state.Children.Clear();
         if (Game is not { } game) return;
         var picks = NetSettings.Current.ServerLock.GetValueOrDefault(game.Id);
-        int blocked = picks?.Blocked.Count(a => a != picks.Only) ?? 0;
+        var places = (LearnedServers.All().GetValueOrDefault(game.Id) ?? []).GroupBy(s => s.Address).ToDictionary(g => g.Key, g => g.First().Place);
+        int blocked = picks?.Blocked.Count(a => a != picks.Only && Peers.Of(a, places.GetValueOrDefault(a)) == PeerKind.Server) ?? 0;
         bool on = Hub.Find(ServerLock.TweakId)?.IsOn == true;
         var allowAll = Ui.Btn("Allow all servers", () =>
         {
@@ -216,19 +217,25 @@ internal sealed class ServersTab : NetTab
         };
         foreach (var s in servers)
         {
+            var kind = Peers.Of(s.Address, s.Place);
             bool isOnly = picks?.Only == s.Address;
-            bool blocked = !isOnly && picks?.Blocked.Contains(s.Address) == true;
+            bool blocked = !isOnly && kind == PeerKind.Server && picks?.Blocked.Contains(s.Address) == true;
             var (title, org) = PlaceOf(game.Id, s.Address);
-            var name = NetUi.Name(title, s.Address + (org != null ? "  ·  " + org : "") + (s.Matches == 0 ? "  ·  blocked earlier" : ""));
+            var name = NetUi.Name(title, s.Address + (org != null ? "  ·  " + org : "") + (kind != PeerKind.Server ? "  ·  " + Peers.Label(kind) : s.Matches == 0 ? "  ·  blocked earlier" : ""));
             if (blocked) name.Opacity = 0.5;
 
-            rows.Add(NetUi.TableRow([name, PingCell(s.Address, blocked), NetUi.Num(s.Matches > 0 ? s.Matches.ToString() : "–", Theme.Dim), Actions(game.Id, s.Address, isOnly, blocked)], Cols));
+            // Opponents and relays are never blocked: that would cut peer-to-peer matches (see ServerLock.Ranges).
+            FrameworkElement actions = kind == PeerKind.Server || isOnly ? Actions(game.Id, s.Address, isOnly, blocked)
+                : Right(Ui.Tag("Never blocked", Theme.Sub, Theme.Control));
+            rows.Add(NetUi.TableRow([name, PingCell(s.Address, blocked), NetUi.Num(s.Matches > 0 ? s.Matches.ToString() : "–", Theme.Dim), actions], Cols));
         }
         _list.Children.Add(Ui.Group(rows));
         _list.Children.Add(Ui.Note(
             "Only servers from your own matches are listed: a server you never played on shows up after you do. Blocking a server also blocks its neighbours " +
             "(the same /24 range) unless you keep one of them. The rules are Windows Firewall rules named Laggy_ServerLock, UDP only, so logins and menus keep working; " +
-            "nothing in the game is touched, and Undo everything removes them. The game still decides where you play: with fewer servers allowed, finding a match can take longer or fail."));
+            "nothing in the game is touched, and Undo everything removes them. The game still decides where you play: with fewer servers allowed, finding a match can take longer or fail. " +
+            "Opponents (peer-to-peer matches, on their home line) and relays are never blocked: blocking them cuts the match. If a server the game picks is blocked, the match " +
+            "falls back to a slower path, so block as few servers as you can."));
     }
 
     private TextBlock PingCell(string address, bool blocked)
@@ -259,6 +266,12 @@ internal sealed class ServersTab : NetTab
         }
         content.HorizontalAlignment = HorizontalAlignment.Right;
         return content;
+    }
+
+    private static T Right<T>(T e) where T : FrameworkElement
+    {
+        e.HorizontalAlignment = HorizontalAlignment.Right;
+        return e;
     }
 
     private static T Spaced<T>(T e) where T : FrameworkElement
@@ -343,6 +356,36 @@ internal static class ServerLockSync
         }
         else LastError = null;
         Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// At launch: server lock rules that no longer match the picks (built by an older Laggy that still blocked peer-to-peer
+    /// opponents and relays) are rebuilt, so the first match after an update isn't cut by them.
+    /// </summary>
+    public static void RefreshStale(System.Windows.Threading.Dispatcher ui)
+    {
+        if (TweakEngine.ReadOnly) return;
+        Task.Run(() =>
+        {
+            try
+            {
+                if (!FirewallRule.Exists(ServerLock.RuleName)) return;
+                if (ServerLock.Ranges().Count == 0)
+                {
+                    // Everything the old rules blocked is now an opponent or a relay: nothing is left to block. The Undo
+                    // path can't see these rules (the tweak reads as off with no ranges), so remove them here.
+                    if (NetServices.Games.Find() is { } game && NetSettings.Current.ServerLock.ContainsKey(game.Id)) return;
+                    FirewallRule.Delete(ServerLock.RuleName);
+                    Log.Write("Server lock: old rules blocked only opponents or relays, removed them");
+                    ui.InvokeAsync(() => Changed?.Invoke());
+                    return;
+                }
+                if (new ServerLockChange(ServerLock.Ranges).IsApplied()) return;
+                Log.Write("Server lock: rules are out of date, rebuilding them");
+                ui.InvokeAsync(() => _ = ApplyAsync());
+            }
+            catch (Exception ex) { Log.Write("Server lock check: " + ex.Message); }
+        });
     }
 
     /// <summary>A watched game closed: apply what waited, and in "only this server" mode block the servers seen in that match.</summary>
