@@ -250,7 +250,45 @@ public static class Library
     /// <summary>Reads again when the last read is older than half a minute (a match may have ended since).</summary>
     public static void Refresh()
     {
+        if (!Loaded && _reading is { IsCompleted: false }) return;
         if (!Loaded || DateTime.Now - _readAt > TimeSpan.FromSeconds(30)) Reload();
+    }
+
+    private static Task<(List<Game>, List<HistoryRow>, FpsSession?)>? _reading;
+    private static string? _signature;
+
+    /// <summary>Starts the first read, for a window that is about to be built.</summary>
+    public static void Preload()
+    {
+        if (!Loaded && _reading == null) Reload();
+    }
+
+    /// <summary>Waits a moment for the first read, so the window doesn't open empty and fill up later.</summary>
+    public static void WaitForFirst(TimeSpan limit)
+    {
+        if (Loaded || _reading is not { } read) return;
+        try
+        {
+            if (read.Wait(limit)) Take(read.Result, null);
+        }
+        catch (AggregateException) { } // Reload writes it to the log
+    }
+
+    /// <summary>Puts what was read on screen. Nothing is drawn again when it is all the same as before.</summary>
+    private static void Take((List<Game> Games, List<HistoryRow> History, FpsSession? Fps) read, string? select)
+    {
+        var signature = string.Join('\n', read.Games.Select(g => $"{g.Exe}|{g.Name}|{g.Installed}|{g.Hours}|{g.LastPlayed}|{g.Ping}|{g.City}|{g.Fps}|{g.Small != null}")
+            .Concat(read.History.Select(h => h.ToString())).Append($"{read.Fps?.GameName}|{read.Fps?.Fps}|{read.Fps?.Low}|{DateTime.Today:d}"));
+        if (Loaded && select == null && signature == _signature) return;
+        _signature = signature;
+        Games = Sorted(read.Games);
+        History = read.History;
+        LastFps = read.Fps;
+        var chosen = select ?? Selected?.Exe;
+        Selected = Games.FirstOrDefault(g => g.Exe.Equals(chosen, StringComparison.OrdinalIgnoreCase))
+            ?? Games.FirstOrDefault(g => g.HasSession) ?? Games.FirstOrDefault();
+        Loaded = true;
+        Changed?.Invoke();
     }
 
     /// <param name="select">The exe of the game to show big afterwards (one just added).</param>
@@ -261,16 +299,11 @@ public static class Library
         var exes = S.Games.ToList();
         try
         {
-            var (games, history, fps) = await Task.Run(() => Read(exes));
+            var reading = _reading = Task.Run(() => Read(exes));
+            var read = await reading;
             if (version != _version) return; // a newer read is on its way
-            Games = Sorted(games);
-            History = history;
-            LastFps = fps;
-            var chosen = select ?? Selected?.Exe;
-            Selected = Games.FirstOrDefault(g => g.Exe.Equals(chosen, StringComparison.OrdinalIgnoreCase))
-                ?? Games.FirstOrDefault(g => g.HasSession) ?? Games.FirstOrDefault();
-            Loaded = true;
-            Changed?.Invoke();
+            Take(read, select);
+            _ = Application.Current.Dispatcher.InvokeAsync(() => StartClock.Mark("games shown", last: true), System.Windows.Threading.DispatcherPriority.ContextIdle);
             await CheckRunningAsync();
         }
         catch (Exception ex) { Log.Write("Library: " + ex.Message); }
@@ -279,24 +312,24 @@ public static class Library
     private static (List<Game>, List<HistoryRow>, FpsSession?) Read(List<string> exes)
     {
         var defs = NetServices.Config.Games;
-        var sessions = new SessionStore().List(200);
-        var steam = SteamPlay();
-        var fps = new Dictionary<string, FpsSession>();
-        foreach (var def in defs)
-            if (FpsReports.Latest(def.Id, ShortName(null, def.Name)) is { } f) fps[def.Id] = f;
+        // Side by side: the match files, the FPS reports and Steam's hours don't need each other.
+        var reports = Task.Run(() => defs.Select(d => (d.Id, Fps: FpsReports.Latest(d.Id, ShortName(null, d.Name)))).Where(f => f.Fps != null).ToDictionary(f => f.Id, f => f.Fps!));
+        var hours = Task.Run(SteamPlay);
+        var sessions = new SessionStore().All().Sessions;
+        var steam = hours.Result;
+        var fps = reports.Result;
 
-        var games = new List<Game>();
-        foreach (var exe in exes)
+        var games = exes.AsParallel().AsOrdered().WithDegreeOfParallelism(4).Select(Of).ToList();
+        StartClock.Mark("games read");
+        Game Of(string exe)
         {
             var (id, steamName) = SteamApp(exe);
             var def = defs.FirstOrDefault(d => d.Exes.Contains(Path.GetFileName(exe), StringComparer.OrdinalIgnoreCase));
             var last = def == null ? null : sessions.FirstOrDefault(s => s.GameId == def.Id && ServerPing(s) != null);
             var play = id is { } i && steam.TryGetValue(i, out var p) ? p : default;
             var look = GameLook.Of(id);
-            var capsule = id is { } a ? GameArt.Capsule(a) : null;
-            var hero = id is { } b ? GameArt.Hero(b) : null;
-            var icon = capsule == null && hero == null ? IconOf(exe) : null;
-            games.Add(new Game
+            var art = ArtOf(exe, id, look);
+            return new Game
             {
                 Exe = exe,
                 Name = ShortName(id, steamName ?? ProductName(exe)),
@@ -304,15 +337,15 @@ public static class Library
                 Installed = File.Exists(exe),
                 NetId = def?.Id,
                 Look = look,
-                Palette = look.Palette ?? GamePalette.From(Main(capsule ?? hero ?? icon)),
+                Palette = art.Palette,
                 Hours = play.Minutes / 60.0,
                 LastPlayed = play.Last ?? sessions.FirstOrDefault(s => s.GameId == def?.Id)?.Start,
                 Ping = last == null ? null : ServerPing(last),
                 City = last == null ? null : Place(last.ServerPlace).City,
                 Fps = def != null && fps.TryGetValue(def.Id, out var g) ? g.Fps : null,
-                AvatarBrush = look.Avatar(capsule, hero, icon),
-                Small = look.SmallArt(capsule, hero),
-            });
+                AvatarBrush = art.Avatar,
+                Small = art.Small,
+            };
         }
 
         var history = sessions
@@ -322,6 +355,21 @@ public static class Library
                 g.Select(ServerPing).OfType<double>().DefaultIfEmpty(double.NaN).Average() is var ms && !double.IsNaN(ms) ? ms : null, g.Key.Date))
             .ToList();
         return (games, history, fps.Count == 0 ? null : fps.GetValueOrDefault(sessions.FirstOrDefault(s => fps.ContainsKey(s.GameId))?.GameId ?? "") ?? fps.Values.First());
+    }
+
+    private sealed record Art(GamePalette Palette, Brush Avatar, BitmapSource? Small);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Art> Arts = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A game's colours and pictures, cut once per run. A game without Steam art is looked at again: Steam may have fetched it since.</summary>
+    private static Art ArtOf(string exe, int? id, GameLook look)
+    {
+        if (Arts.TryGetValue(exe, out var known)) return known;
+        var capsule = id is { } a ? GameArt.Capsule(a) : null;
+        var hero = id is { } b ? GameArt.Hero(b) : null;
+        var icon = capsule == null && hero == null ? IconOf(exe) : null;
+        var art = new Art(look.Palette ?? GamePalette.From(Main(capsule ?? hero ?? icon)), look.Avatar(capsule, hero, icon), look.SmallArt(capsule, hero));
+        if (capsule != null && hero != null) Arts[exe] = art;
+        return art;
     }
 
     /// <summary>The typical ping to the machine the match ran on, or null when it didn't answer.</summary>
@@ -354,6 +402,9 @@ public static class Library
 
     private static string ShortName(int? id, string name) =>
         id is { } i && Short.TryGetValue(i, out var s) ? s : name == "Counter-Strike 2" ? "CS2" : GameScanner.Clean(name);
+
+    /// <summary>The short name of a recorded match's game.</summary>
+    internal static string NameOf(MatchSession s) => ShortName(null, s.Game);
 
     internal static string ProductName(string exe)
     {

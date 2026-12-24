@@ -47,7 +47,7 @@ internal static class NetUi
         return new Border
         {
             BorderBrush = Theme.Hairline,
-            Padding = header ? new Thickness(18, 10, 18, 8) : new Thickness(18, 10, 18, 10),
+            Padding = header ? new Thickness(26, 10, 24, 8) : new Thickness(26, 10, 24, 10),
             MinHeight = header ? 0 : 48,
             Child = grid,
         };
@@ -111,8 +111,7 @@ internal static class NetUi
         if (row.Child is Grid g)
         {
             var icon = Ui.Icon(glyph, 18, color);
-            icon.VerticalAlignment = VerticalAlignment.Top;
-            icon.Margin = new Thickness(0, 1, 18, 0);
+            icon.Margin = new Thickness(0, 0, 18, 0);
             g.Children.Add(icon);
         }
         return row;

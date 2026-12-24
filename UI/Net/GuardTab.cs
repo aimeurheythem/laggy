@@ -66,11 +66,11 @@ internal sealed class GuardTab : NetTab
         _settings.Children.Clear();
         _settings.Children.Add(Ui.Group(
             Ui.Row("Limit other apps while I play", desc, Ui.LabeledSwitch(toggle), ""),
-            Ui.Row("Share of upload for other apps", "75% leaves room for the game's own traffic while keeping uploads usable. Lower is safer for ping, higher keeps uploads faster. Takes effect at the next match.", percent),
+            Ui.Row("Share of upload for other apps", "75% leaves room for the game's own traffic while keeping uploads usable. Lower is safer for ping, higher keeps uploads faster. Takes effect at the next match.", percent, "\uE898"),
             Ui.Row("Pause OneDrive during matches", "Stopped with OneDrive's own exit switch and started again when the game closes.",
-                Ui.LabeledSwitch(Ui.Switch(S.GuardPauseOneDrive, on => { S.GuardPauseOneDrive = on; S.Save(); }))),
+                Ui.LabeledSwitch(Ui.Switch(S.GuardPauseOneDrive, on => { S.GuardPauseOneDrive = on; S.Save(); })), "\uE753"),
             Ui.Row("Cap Windows Update downloads", $"Delivery Optimization may use at most {Hogs.DoCapPercent}% of your bandwidth during the match (its official policy), then the old values come back.",
-                Ui.LabeledSwitch(Ui.Switch(S.GuardCapWindowsUpdate, on => { S.GuardCapWindowsUpdate = on; S.Save(); })))));
+                Ui.LabeledSwitch(Ui.Switch(S.GuardCapWindowsUpdate, on => { S.GuardCapWindowsUpdate = on; S.Save(); })), "\uE896")));
         if (TweakEngine.ReadOnly)
             _settings.Children.Add(Ui.Note("Laggy is running without administrator rights, so Bandwidth Guard is unavailable. Start Laggy normally (it asks for administrator rights)."));
     }
@@ -218,9 +218,9 @@ internal sealed class GuardTab : NetTab
         {
             var e = exe;
             rows.Add(Ui.Row(exe, defaults.TryGetValue(exe, out var why) ? why + " (default)" : "Added by you",
-                Ui.Btn("Remove", () => Remove(e), "BtnSubtle")));
+                Ui.Btn("Remove", () => Remove(e), "BtnSubtle"), "\uECAA"));
         }
-        rows.Add(Ui.Row("Add an app", "Pick its .exe. Use this for voice chat, streaming or anything that must keep full upload during a match.", Ui.Btn("Add app", Add)));
+        rows.Add(Ui.Row("Add an app", "Pick its .exe. Use this for voice chat, streaming or anything that must keep full upload during a match.", Ui.Btn("Add app", Add), "\uE710"));
         _never.Children.Add(Ui.Group(rows));
         _never.Children.Add(Ui.Note("If one of these apps uploads heavily during a match, Laggy shows a notification but never limits it."));
     }

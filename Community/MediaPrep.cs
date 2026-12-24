@@ -58,7 +58,8 @@ internal static class MediaPrep
             player.MediaFailed += (_, _) => opened.TrySetResult(false);
             player.Open(new Uri(file));
             if (await Task.WhenAny(opened.Task, Task.Delay(10000)) != opened.Task || !opened.Task.Result || player.NaturalVideoWidth == 0)
-                throw new CommunityException("Windows can't play this video, so other players couldn't either. Export it as MP4 (H.264).");
+                throw new CommunityException(MediaTasks.PlaybackKnown() ? "Windows can't play this video, so other players couldn't either. Export it as MP4 (H.264)."
+                    : "This PC's Windows is missing a part it needs to read videos. Turn on \"Repair video and sound playback\" in Tweaks, under Windows, then try again.");
             if (player.NaturalDuration.HasTimeSpan && player.NaturalDuration.TimeSpan > MaxVideoLength + TimeSpan.FromSeconds(1))
                 throw new CommunityException("Videos can be 3 minutes at most. Trim it and try again.");
 

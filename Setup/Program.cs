@@ -8,6 +8,10 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+#if PREVIEW
+        new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }.Run(new SetupWindow(args[0]));
+        return;
+#else
         bool uninstall = args.Contains("--uninstall", StringComparer.OrdinalIgnoreCase);
         // Apps & features starts the copy inside Laggy's folder: run from a temporary copy instead, so the folder can go.
         if (uninstall && !args.Contains("--temp") && Environment.ProcessPath is { } self
@@ -26,5 +30,6 @@ internal static class Program
         }
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         app.Run(new SetupWindow(uninstall));
+#endif
     }
 }

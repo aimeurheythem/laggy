@@ -18,10 +18,15 @@
     <Version>1.6.0</Version>
     <Product>Laggy Setup</Product>
     <Description>Installs Laggy</Description>
+    <!-- SetupPreview=true: "LaggySetup.exe <folder>" saves a picture of every page and changes nothing. Never in the shipped file. -->
+    <DefineConstants Condition="'$(SetupPreview)' == 'true'">$(DefineConstants);PREVIEW</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
     <Resource Include="..\Assets\Laggy.ico" Link="Laggy.ico" />
+    <!-- The app's own look: colours, icons, card shape and type. -->
+    <Resource Include="..\Assets\Fonts\*.ttf" Link="Fonts\%(Filename)%(Extension)" />
+    <Compile Include="..\UI\Theme.cs;..\UI\Ph.cs;..\UI\NotchCard.cs" LinkBase="Shared" />
     <EmbeddedResource Include="$(Payload)" LogicalName="payload.zip" Condition="'$(Payload)' != ''" />
   </ItemGroup>
 

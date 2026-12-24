@@ -17,6 +17,8 @@ internal sealed class ServersTab : NetTab
     private readonly StackPanel _game = new();
     private readonly StackPanel _state = new();
     private readonly StackPanel _list = new();
+    /// <summary>Hidden until there is a game with servers to show under them.</summary>
+    private readonly UIElement _lockHead = Ui.Heading("Lock"), _listHead = Ui.Heading("Servers you played on");
     private readonly Dictionary<string, double?> _pings = [];
     private CancellationTokenSource? _pinging;
     private DateTime? _pingedAt;
@@ -34,8 +36,8 @@ internal sealed class ServersTab : NetTab
         });
         return Ui.Stack(
             Ui.Heading("Game", true), _game,
-            Ui.Heading("Lock"), _state,
-            Ui.Heading("Servers you played on"), _list);
+            _lockHead, _state,
+            _listHead, _list);
     }
 
     public override void Shown()
@@ -84,7 +86,7 @@ internal sealed class ServersTab : NetTab
                 _pingedAt = null;
                 Refresh();
                 _ = PingAsync();
-            }), ""));
+            }), "\uE7FC"));
         if (!NetSettings.Current.LiveEnabled)
             rows.Add(NetUi.Status(NetUi.GlyphWarn, Theme.Caution, "Watch matches is off",
                 "Without it Laggy can't see new servers, and \"Only this\" can't block the new ones after a match.",
@@ -108,6 +110,7 @@ internal sealed class ServersTab : NetTab
     private void BuildState()
     {
         _state.Children.Clear();
+        _lockHead.Visibility = _listHead.Visibility = Game == null ? Visibility.Collapsed : Visibility.Visible;
         if (Game is not { } game) return;
         var picks = NetSettings.Current.ServerLock.GetValueOrDefault(game.Id);
         var places = (LearnedServers.All().GetValueOrDefault(game.Id) ?? []).GroupBy(s => s.Address).ToDictionary(g => g.Key, g => g.First().Place);
@@ -156,7 +159,7 @@ internal sealed class ServersTab : NetTab
         });
         block.IsEnabled = _pinging == null && _pings.Values.Any(v => v != null);
         rows.Add(Ui.Row("Block slow servers", "Blocks every server slower than the limit, measured just now. Servers that don't answer ping are left alone.",
-            Ui.Line(Ui.Segmented(Limits, _limit, v => _limit = v), Spaced(block)), ""));
+            Ui.Line(Ui.Segmented(Limits, _limit, v => _limit = v), Spaced(block)), "\uE733"));
         if (RegionLock.Supported(game)) rows.Add(RegionRow(game));
         if (RegionLock.Supported(game)) rows.Add(DetourRow(game));
         if (TcpMatchBlock.Supported(game)) rows.Add(TcpRow(game));
@@ -211,7 +214,7 @@ internal sealed class ServersTab : NetTab
             sw.IsEnabled = true;
         });
         sw.IsEnabled = vm != null && found && !TweakEngine.ReadOnly;
-        return Ui.Row(title, found ? body : $"Add {game.Name} in My Games first: the firewall rule needs the path of its exe.", Ui.LabeledSwitch(sw), "");
+        return Ui.Row(title, found ? body : $"Add {game.Name} in My Games first: the firewall rule needs the path of its exe.", Ui.LabeledSwitch(sw), "\uE72E");
     }
 
     private void BuildList()
@@ -232,7 +235,7 @@ internal sealed class ServersTab : NetTab
             : "Press Test ping to measure your ping to every server.";
         var rows = new List<UIElement>
         {
-            Ui.Row(Ui.Sub(status, new Thickness(0)), test, ""),
+            Ui.Row(Ui.Sub(status, new Thickness(0)), test, "\uE9D2"),
             NetUi.TableRow([NetUi.Head("Server", false), NetUi.Head("Ping"), NetUi.Head("Matches"), NetUi.Head("")], Cols, true),
         };
         bool noDetour = RegionLock.Supported(game) && Hub.Find(NoDetour.TweakId)?.IsOn == true;

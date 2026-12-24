@@ -18,6 +18,7 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        StartClock.Mark("program");
         base.OnStartup(e);
         DispatcherUnhandledException += (_, ex) =>
         {
@@ -111,6 +112,23 @@ public partial class App : Application
         TweakEngine.ReadOnly = !new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
         Log.Write(Edition.DisplayName + " started" + (TweakEngine.ReadOnly ? " (not administrator: read-only)" : ""));
         if (!TweakEngine.ReadOnly && !Edition.Dev) Task.Run(StartupTask.MigrateFromZeroLag);
+        // Measures a normal start, then closes: --starttest
+        if (e.Args.Contains("--starttest")) StartClock.Finished += () => Dispatcher.InvokeAsync(ExitApp);
+        if (e.Args.Contains("--tray"))
+        {
+            StartServices();
+            PrepareWindow();
+            return;
+        }
+        // The window first; everything that works behind it starts as soon as the window is drawn.
+        ShowMain();
+        Dispatcher.BeginInvoke(StartServices, System.Windows.Threading.DispatcherPriority.ContextIdle);
+    }
+
+    /// <summary>What Laggy does besides its window: the tray icon, the helpers for games, the monitors.</summary>
+    private void StartServices()
+    {
+        if (_exiting) return;
         Booster.Apply();
         Dock.Apply();
         _tray = new Tray(ShowMain, ExitApp);
@@ -136,20 +154,41 @@ public partial class App : Application
             }
             catch (Exception ex) { Log.Write("Game scan: " + ex.Message); }
         }, TaskScheduler.FromCurrentSynchronizationContext());
-        if (!e.Args.Contains("--tray")) ShowMain();
+    }
+
+    /// <summary>
+    /// Started with Windows, in the tray: once the sign-in rush is over, the window is built and the games are read, so
+    /// opening Laggy only has to show it. Waits while a game runs.
+    /// </summary>
+    private void PrepareWindow()
+    {
+        var wait = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(15) };
+        wait.Tick += (_, _) =>
+        {
+            if (_main == null && Booster.Playing) return;
+            wait.Stop();
+            if (_main == null && !_exiting) CreateMain().Prepare();
+        };
+        wait.Start();
+    }
+
+    private MainWindow CreateMain()
+    {
+        Library.Preload(); // read while the window is built
+        _main = new MainWindow();
+        _main.Closing += Main_Closing;
+        MainWindow = _main;
+        return _main;
     }
 
     public void ShowMain()
     {
-        if (_main == null)
-        {
-            _main = new MainWindow();
-            _main.Closing += Main_Closing;
-            MainWindow = _main;
-        }
-        else if (!_main.IsVisible) Library.Reload(); // back from the tray: matches may have ended since
-        _main.Show();
-        if (_main.WindowState == WindowState.Minimized) _main.WindowState = WindowState.Normal;
+        bool back = _main is { IsVisible: false };
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        (_main ?? CreateMain()).Show();
+        if (back) Dispatcher.InvokeAsync(() => Log.Write($"Opened from the tray in {clock.ElapsedMilliseconds} ms"), System.Windows.Threading.DispatcherPriority.ContextIdle);
+        if (back) Library.Reload(); // back from the tray: matches may have ended since
+        if (_main!.WindowState == WindowState.Minimized) _main.WindowState = WindowState.Normal;
         _main.Activate();
     }
 
@@ -224,6 +263,18 @@ public partial class App : Application
         Log.Write("Laggy closed");
     }
 
+    /// <summary>The first match row on screen.</summary>
+    private static System.Windows.Controls.Button? FindMatch(DependencyObject from)
+    {
+        for (int n = 0; n < System.Windows.Media.VisualTreeHelper.GetChildrenCount(from); n++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(from, n);
+            if (child is System.Windows.Controls.Button { DataContext: MatchItem } b) return b;
+            if (FindMatch(child) is { } found) return found;
+        }
+        return null;
+    }
+
     private static void Snapshot(Window w, string file)
     {
         var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(w);
@@ -231,6 +282,17 @@ public partial class App : Application
             (int)(w.ActualWidth * dpi.DpiScaleX), (int)(w.ActualHeight * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY,
             System.Windows.Media.PixelFormats.Pbgra32);
         bitmap.Render(w);
+        if (w is MainWindow { WindowState: WindowState.Normal })
+        {
+            // Nothing may be drawn outside the window's round corners.
+            int x = bitmap.PixelWidth - 6, y = bitmap.PixelHeight - 6;
+            foreach (var (cx, cy) in new[] { (5, 5), (x, 5), (5, y), (x, y) })
+            {
+                var pixel = new byte[4];
+                bitmap.CopyPixels(new Int32Rect(cx, cy, 1, 1), pixel, 4, 0);
+                if (pixel[3] != 0) SelfTestErrors.Add($"A corner of the window isn't round in {Path.GetFileName(file)} (at {cx}, {cy})");
+            }
+        }
         var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
         encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
         using var stream = File.Create(file);
@@ -274,6 +336,7 @@ public partial class App : Application
                 sb.AppendLine($"{t.Id,-22} {t.WhyUnavailable() ?? "available",-28} {state}");
             }
             var w = new MainWindow();
+            w.Prepare(); // as when it waits in the tray
             MainWindow = w;
             w.Show();
             await Task.Delay(2500);
@@ -323,6 +386,36 @@ public partial class App : Application
                     await Task.Delay(400);
                     Snapshot(w, Path.Combine(shots, "00-search.png"));
                     w.PreviewSearch("");
+                    Laggy.Community.Notices.ShowSamples([
+                        new() { Kind = "reply", PostId = 1, PostText = "Test video", Text = "Nice goal, which server was that?", Author = "Sample player", CreatedAt = DateTimeOffset.Now.AddMinutes(-4) },
+                        new() { Kind = "post_like", PostId = 1, PostText = "Test video", Author = "Another player", CreatedAt = DateTimeOffset.Now.AddHours(-3) },
+                        new() { Kind = "comment", PostId = 1, PostText = "Test video", Text = "I get the same lag in the evening.", Author = "Third player", CreatedAt = DateTimeOffset.Now.AddDays(-2) }]);
+                    w.PreviewNotifications(true);
+                    await Task.Delay(400);
+                    Snapshot(w, Path.Combine(shots, "00-notifications.png"));
+                    (double menuWidth, double menuHeight) = (w.Width, w.Height);
+                    foreach (var (mw, mh) in new[] { (1100.0, 700.0), (640.0, 560.0) }) // it follows the bell when the window changes
+                    {
+                        (w.Width, w.Height) = (mw, mh);
+                        await Task.Delay(700);
+                        Snapshot(w, Path.Combine(shots, $"00-notifications-{mw:0}.png"));
+                    }
+                    (w.Width, w.Height) = (menuWidth, menuHeight);
+                    w.PreviewNotifications(false);
+                    Laggy.Community.Notices.ShowSamples([]);
+                    await Task.Delay(500);
+                    w.PreviewNotifications(true);
+                    await Task.Delay(400);
+                    Snapshot(w, Path.Combine(shots, "00-notifications-empty.png"));
+                    w.PreviewNotifications(false);
+                    // The size most people see on a 1080p screen that isn't maximised.
+                    (double oldWidth, double oldHeight) = (w.Width, w.Height);
+                    (w.Width, w.Height) = (1100, 700);
+                    await Task.Delay(700);
+                    w.ScrollToTop();
+                    await Task.Delay(300);
+                    Snapshot(w, Path.Combine(shots, "00-medium.png"));
+                    (w.Width, w.Height) = (oldWidth, oldHeight);
                     // Narrow window: Home becomes one column.
                     double width = w.Width;
                     w.Width = 640;
@@ -333,6 +426,32 @@ public partial class App : Application
                     w.Width = width;
                     await Task.Delay(800);
                 }
+                if (w.CurrentTitle == "Community" && CommunityPage.TestVideo is { } video)
+                {
+                    video.PlayForTest(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Media", "tada.wav"));
+                    await Task.Delay(1500);
+                    sb.AppendLine($"Player: {video.PlayState}, Windows has the playback task: {MediaTasks.PlaybackKnown()}");
+                    Snapshot(w, Path.Combine(shots, $"{i:00}-video.png"));
+                }
+                if (w.CurrentTitle is "Game Booster" or MatchHistoryPage.NavTitle)
+                {
+                    if (w.CurrentTitle == MatchHistoryPage.NavTitle && FindMatch(w) is { } match)
+                    {
+                        match.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                        await Task.Delay(500);
+                        Snapshot(w, Path.Combine(shots, $"{i:00}-open.png"));
+                    }
+                    double before = w.Width;
+                    w.Width = 700;
+                    await Task.Delay(1000);
+                    Snapshot(w, Path.Combine(shots, $"{i:00}-narrow.png"));
+                    w.Width = before;
+                    w.WindowState = WindowState.Maximized;
+                    await Task.Delay(1200);
+                    Snapshot(w, Path.Combine(shots, $"{i:00}-max.png"));
+                    w.WindowState = WindowState.Normal;
+                    await Task.Delay(600);
+                }
                 if (w.CurrentTitle == "Network Optimizer")
                 {
                     for (int s = 1; s <= 4; s++)
@@ -341,7 +460,6 @@ public partial class App : Application
                         await Task.Delay(500);
                         Snapshot(w, Path.Combine(shots, $"{i:00}-{s}.png"));
                     }
-                    NetworkPage.Instance?.OpenAdvanced();
                     for (int tab = Math.Max(1, tabs.From); tab < (NetworkPage.Instance?.TabCount ?? 0) && tab <= tabs.To; tab++)
                     {
                         w.ScrollToTop();

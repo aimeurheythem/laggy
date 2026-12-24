@@ -127,7 +127,7 @@ internal sealed class DiagnoseTab : NetTab
             yield return NetUi.Status(NetUi.GlyphInfo, Theme.Sub, "Hyper-V virtual switch present",
                 "WSL, Docker or a virtual machine can send traffic that Windows forwards for them. Bandwidth Guard can't see that traffic.");
         yield return Ui.Row("IPv6", a.HasIPv6 ? "Your connection has IPv6, so IPv6 targets are tested too." : "Your connection has no IPv6. Only IPv4 targets are tested.",
-            Ui.Txt(a.HasIPv6 ? "Yes" : "No", 14, Theme.Sub));
+            Ui.Txt(a.HasIPv6 ? "Yes" : "No", 14, Theme.Sub), "\uE774");
     }
 
     // ---------------------------------------------------------------- running a check
@@ -322,7 +322,7 @@ internal sealed class DiagnoseTab : NetTab
 
         var rows = new List<UIElement>
         {
-            Ui.Row(Ui.Stack(Ui.Title("Bufferbloat grade: " + headline), Ui.Sub(detail)), grade),
+            Ui.Row(Ui.Stack(Ui.Title("Bufferbloat grade: " + headline), Ui.Sub(detail)), grade, "\uE9D9"),
             NetUi.TableRow(head, cols, true),
             PhaseRow("Idle", null, l.IdleTargets, names, l.IdleTargets.Select(t => t.Stats.LossPercent).DefaultIfEmpty(0).Max(), false, cols),
             PhaseRow("Downloading", l.Download, l.Download.Targets, names, l.Download.LossPercent, bad && !l.UploadWorse, cols),
@@ -397,7 +397,7 @@ internal sealed class DiagnoseTab : NetTab
             var view = Ui.Btn("View", () => ShowResult(snap));
             view.Margin = new Thickness(8, 0, 0, 0);
             right.Children.Add(view);
-            rows.Add(Ui.Row($"{s.Kind} check, {s.Label}", summary, right));
+            rows.Add(Ui.Row($"{s.Kind} check, {s.Label}", summary, right, "\uE81C"));
         }
         _snapshots.Children.Add(Ui.Group(rows));
         _snapshots.Children.Add(Ui.Note("Snapshots are saved in " + NetPaths.Snapshots + ". The first Full check becomes the baseline; pick another one taken at a quiet time if that one was unusual."));

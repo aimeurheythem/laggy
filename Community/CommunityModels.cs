@@ -61,10 +61,12 @@ public sealed record CommunityUser
     public bool Banned { get; init; }
 }
 
-/// <summary>Someone commented on one of the user's posts.</summary>
+/// <summary>Something another player did: a comment on the user's post, a reply, or a like.</summary>
 public sealed record Notice
 {
-    public long CommentId { get; init; }
+    /// <summary>"comment", "reply", "thread", "post_like" or "comment_like" (see <see cref="Notices.Verb"/>).</summary>
+    public string Kind { get; init; } = "comment";
+    public long? CommentId { get; init; }
     public long PostId { get; init; }
     public string PostText { get; init; } = "";
     public string Text { get; init; } = "";
@@ -91,3 +93,6 @@ public sealed record QueueItem
 
 /// <summary>A refusal from the server ("You can post 10 times per hour") or a network failure, worded for the user.</summary>
 public class CommunityException(string message) : Exception(message);
+
+/// <summary>The community's database doesn't have this function yet.</summary>
+public sealed class MissingFunctionException(string message) : CommunityException(message);

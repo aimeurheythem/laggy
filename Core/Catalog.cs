@@ -421,6 +421,14 @@ internal static class Catalog
         // ------------------------------------------------------------------ Clean & private
         new()
         {
+            Id = MediaTasks.TweakId, Category = Category.Windows, Level = Level.Situational, Impact = Impact.None, After = After.Restart,
+            Title = "Repair video and sound playback",
+            Description = "Some stripped-down editions of Windows ship without the entries Windows' own player needs, so videos and sounds don't play in many apps, Laggy's Community included. This puts Microsoft's original entries back. It doesn't make games faster.",
+            Unsupported = () => MediaTasks.Missing().Length == 0 && !Backup.Has(MediaTasks.TweakId) ? "Nothing is missing on this PC" : null,
+            Changes = [new MediaTasks.Change()],
+        },
+        new()
+        {
             Id = "clean.telemetry", Category = Category.Privacy, Impact = Impact.Low,
             Title = "Send Microsoft as little data as possible",
             Description = "Diagnostic data is set to the minimum and the telemetry services (Connected User Experiences, WAP push) stop running in the background.",

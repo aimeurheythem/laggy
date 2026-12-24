@@ -30,6 +30,7 @@ internal sealed class BoostView
         _status.TextWrapping = TextWrapping.Wrap;
         _boost = Ui.AsyncBtn("Boost", BoostAsync, "BtnPrimary");
         _boost.MinWidth = 140;
+        _boost.Margin = new Thickness(0, 0, 12, 0);
         if (TweakEngine.ReadOnly)
         {
             _boost.IsEnabled = false;
@@ -120,24 +121,20 @@ internal sealed class BoostView
 
         if (state.Before is { } b && state.After is { } a && b.Internet.Answered && a.Internet.Answered)
             rows.Add(Ui.Row($"Ping {NetUi.Ms(b.Internet.Median)} before, {NetUi.Ms(a.Internet.Median)} after",
-                $"Jitter {NetUi.Ms(b.Internet.Jitter)} before, {NetUi.Ms(a.Internet.Jitter)} after. Measured to {NetServices.Config.RouteTarget}.", null, null));
+                $"Jitter {NetUi.Ms(b.Internet.Jitter)} before, {NetUi.Ms(a.Internet.Jitter)} after. Measured to {NetServices.Config.RouteTarget}.", null, "\uE9D2"));
 
-        _result.Children.Add(Ui.Group(rows));
-        ShowServers(state);
-
-        rows = [];
         string games = state.Games.Count > 0 ? string.Join(", ", state.Games) : "Online games";
-        rows.Add(NetUi.Status(NetUi.GlyphInfo, Theme.Sub, "About lag from other players",
-            $"{games} pick their own match server. When the other player has a bad connection, the lag is on their side and no app can fix it. Laggy keeps your side clean and tells you when it happens."));
+        var others = NetUi.Status(NetUi.GlyphInfo, Theme.Sub, "About lag from other players",
+            $"{games} pick their own match server. When the other player has a bad connection, the lag is on their side and no app can fix it. Laggy keeps your side clean and tells you when it happens.");
+        if (state.Servers.Count == 0) rows.Add(others);
         _result.Children.Add(Ui.Group(rows));
+        ShowServers(state, others);
     }
 
-    private void ShowServers(BoostState state)
+    private void ShowServers(BoostState state, UIElement last)
     {
         if (state.Servers.Count == 0) return;
-        var head = Ui.Heading("Best server for you");
-        head.Margin = new Thickness(2, 22, 0, 8);
-        _result.Children.Add(head);
+        _result.Children.Add(Ui.Heading("Best server for you"));
         var rows = new List<UIElement>();
         foreach (var sv in state.Servers)
         {
@@ -145,10 +142,11 @@ internal sealed class BoostView
                 (sv.AboutAsGood.Count > 0 ? $" {string.Join(" and ", sv.AboutAsGood)} {(sv.AboutAsGood.Count == 1 ? "is" : "are")} about as good." : "") +
                 (sv.Approximate ? " Approximate: measured to the nearest Amazon data centres, because this game doesn't publish its servers." : "");
             rows.Add(NetUi.Status(NetUi.GlyphOk, Theme.Good, $"{sv.Game}: {sv.Region}", detail));
-            if (sv.HowToPick != null) rows.Add(Ui.Row("In the game", sv.HowToPick, null, ""));
+            if (sv.HowToPick != null) rows.Add(Ui.Row("In the game", sv.HowToPick, null, "\uE7FC"));
         }
         rows.Add(NetUi.Status(NetUi.GlyphInfo, Theme.Sub, "Why Laggy doesn't connect you itself",
             "The game's matchmaking picks the server. Forcing it means routing game traffic through a VPN or blocking servers, which anti-cheat can flag. Pick this region in the game where it lets you; the Regions tab has the full ranking."));
+        rows.Add(last);
         _result.Children.Add(Ui.Group(rows));
     }
 

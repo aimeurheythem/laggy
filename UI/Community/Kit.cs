@@ -335,6 +335,13 @@ internal static class Kit
         return popup;
     }
 
+    /// <summary>The text on one line, cut with dots when it is longer.</summary>
+    public static string OneLine(string s, int max)
+    {
+        s = s.ReplaceLineEndings(" ").Trim();
+        return s.Length <= max ? s : s[..(max - 1)].TrimEnd() + "…";
+    }
+
     public static string Duration(TimeSpan t) => t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss");
 }
 
@@ -418,7 +425,10 @@ internal sealed class VideoBox : Grid
 {
     private static readonly List<VideoBox> Playing = [];
     private readonly string _url;
+    private readonly MediaItem _item;
+    private readonly Border _play;
     private MediaElement? _player;
+    private CancellationTokenSource? _download;
     private readonly Border _bar;
     private readonly TextBlock _time = Kit.Text("0:00", 12, Theme.Fg);
     private readonly Button _playButton;
@@ -431,13 +441,11 @@ internal sealed class VideoBox : Grid
     public VideoBox(MediaItem item, double height)
     {
         _url = CommunityClient.MediaUrl(item.Path);
+        _item = item;
         Height = height;
         Background = Brushes.Black;
         ClipToBounds = true;
-        if (item.Poster != null)
-            Children.Add(Kit.Picture(CommunityClient.MediaUrl(item.Poster), 900, Stretch.Uniform, null, null));
-
-        var play = new Border
+        _play = new Border
         {
             Width = 68,
             Height = 68,
@@ -448,13 +456,12 @@ internal sealed class VideoBox : Grid
             Child = Kit.Glyph(Kit.GPlay, 24, Brushes.White),
             Cursor = Cursors.Hand,
         };
-        ((TextBlock)play.Child).HorizontalAlignment = HorizontalAlignment.Center;
-        ((TextBlock)play.Child).Margin = new Thickness(4, 0, 0, 0);
-        Children.Add(play);
+        ((TextBlock)_play.Child).HorizontalAlignment = HorizontalAlignment.Center;
+        ((TextBlock)_play.Child).Margin = new Thickness(4, 0, 0, 0);
         MouseLeftButtonUp += (_, e) =>
         {
-            if (_player == null) Start();
-            else Toggle();
+            if (_player != null) Toggle();
+            else if (_download == null) _ = Start();
             e.Handled = true;
         };
 
@@ -493,17 +500,60 @@ internal sealed class VideoBox : Grid
             Visibility = Visibility.Collapsed,
         };
         _bar.MouseLeftButtonUp += (_, e) => e.Handled = true;
-        Children.Add(_bar);
         Unloaded += (_, _) => Stop();
+        Idle();
     }
 
-    private void Start()
+    /// <summary>Not playing: the poster with a play button on it, and a line under the button when there is something to say.</summary>
+    private void Idle(UIElement? below = null)
+    {
+        Children.Clear();
+        if (_item.Poster != null) Children.Add(Kit.Picture(CommunityClient.MediaUrl(_item.Poster), 900, Stretch.Uniform, null, null));
+        Children.Add(_play);
+        if (below == null) return;
+        Children.Add(new Border
+        {
+            Child = below, Background = Kit.Scrim, CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(16),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
+        });
+    }
+
+    /// <summary>Downloads the video (the player can't open web addresses), then plays it.</summary>
+    private async Task Start()
+    {
+        foreach (var other in Playing.ToList()) other.Pause();
+        var download = _download = new CancellationTokenSource();
+        var line = Kit.Text("Loading the video", 13, Theme.Fg);
+        Idle(line);
+        _play.Visibility = Visibility.Collapsed;
+        try
+        {
+            var file = await VideoCache.Get(_url, new Progress<double>(p => line.Text = $"Loading the video, {p * 100:0}%"), download.Token);
+            // The page may have been left while it loaded: then it waits for another press.
+            if (!download.IsCancellationRequested && (IsVisible || App.SelfTest)) Play(file);
+            else Idle();
+        }
+        catch (OperationCanceledException) when (download.IsCancellationRequested) { Idle(); }
+        catch (Exception ex)
+        {
+            Log.Write("Community: video download failed: " + ex.Message);
+            if (!download.IsCancellationRequested) Idle(Kit.Text("The video didn't load. Check your connection, then press play again.", 13, Theme.Fg));
+        }
+        finally
+        {
+            if (_download == download) _download = null;
+            _play.Visibility = Visibility.Visible;
+            download.Dispose();
+        }
+    }
+
+    private void Play(string file)
     {
         foreach (var other in Playing.ToList()) other.Pause();
         Children.Clear();
         _player = new MediaElement
         {
-            Source = new Uri(_url),
+            Source = new Uri(file),
             LoadedBehavior = MediaState.Manual,
             UnloadedBehavior = MediaState.Close,
             Stretch = Stretch.Uniform,
@@ -511,15 +561,21 @@ internal sealed class VideoBox : Grid
         };
         _player.MediaEnded += (_, _) =>
         {
+            if (_player == null) return;
             _player.Position = TimeSpan.Zero;
             Pause();
         };
         _player.MediaFailed += (_, e) =>
         {
-            Stop();
-            Children.Clear();
-            Children.Add(Kit.Text("This video can't play right now. Check your connection and try again.", 13, Theme.Sub));
             Log.Write("Community: video failed: " + e.ErrorException?.Message);
+            Stop();
+            bool broken = !MediaTasks.PlaybackKnown();
+            if (!broken) VideoCache.Forget(file);
+            var text = Kit.Text(broken ? "This PC's Windows is missing a part it needs to play videos. Laggy can put it back." : "Windows can't play this video in Laggy.", 13, Theme.Fg);
+            var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 2) };
+            if (broken) buttons.Children.Add(Ui.AsyncBtn("Repair playback", Repair, "BtnPrimary"));
+            buttons.Children.Add(Ui.Btn("Open in browser", () => CommunityClient.OpenInBrowser(_url)));
+            Idle(Ui.Stack(text, buttons));
         };
         Children.Add(_player);
         Children.Add(_bar);
@@ -530,6 +586,20 @@ internal sealed class VideoBox : Grid
         _tick = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _tick.Tick += (_, _) => Update();
         _tick.Start();
+    }
+
+    /// <summary>Turns on the undoable repair, then plays; Windows may need a restart first.</summary>
+    private async Task Repair()
+    {
+        if (TweakEngine.ReadOnly || Hub.Find(MediaTasks.TweakId) is not { } repair)
+        {
+            Dialog.Info("Start Laggy as administrator", "Repairing playback changes a Windows setting, and Laggy is running without administrator rights.");
+            return;
+        }
+        await Hub.Toggle(repair, true);
+        if (!repair.IsOn) Dialog.Info("Playback wasn't repaired", "Windows didn't accept the change. Laggy's log has the details.");
+        else if (MediaTasks.PlaybackKnown()) await Start();
+        else Dialog.Info("Restart your PC", "The missing part is back. Windows loads it when the PC restarts, then videos play here.");
     }
 
     private void Update()
@@ -578,9 +648,14 @@ internal sealed class VideoBox : Grid
 
     private void Stop()
     {
+        _download?.Cancel();
         _tick?.Stop();
-        _player?.Close();
         Playing.Remove(this);
+        if (_player == null) return;
+        _player.Close();
+        _player = null;
+        _playButton.Content = Kit.Glyph(Kit.GPause, 14);
+        Idle();
     }
 
     /// <summary>Leaving the Community page pauses every video.</summary>
@@ -588,4 +663,8 @@ internal sealed class VideoBox : Grid
     {
         foreach (var v in Playing.ToList()) v.Pause();
     }
+
+    /// <summary>Self-test: plays a file from this PC, without the download.</summary>
+    internal void PlayForTest(string file) => Play(file);
+    internal string PlayState => _player == null ? "not playing" : $"{_player.NaturalVideoWidth}x{_player.NaturalVideoHeight} at {_player.Position.TotalSeconds:0.0} s";
 }

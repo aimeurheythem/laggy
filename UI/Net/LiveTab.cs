@@ -126,7 +126,7 @@ internal sealed class LiveTab : NetTab
             : "Game server unknown.";
         if (Live.ServerTcp) serverLine += ". This match runs over TCP (a relay), the laggiest path: a firewall block on its usual UDP server can cause that.";
         if (Live.InMatch) rows.Add(NetUi.Status(NetUi.GlyphOk, Theme.Good, $"Watching {game.Name}", serverLine));
-        else rows.Add(Ui.Row(serverLine, null, null, ""));
+        else rows.Add(Ui.Row(serverLine, null, null, "\uE968"));
 
         var colors = new Brush[] { Theme.Dim, Theme.Sub, Theme.Accent };
         var series = targets.Select((t, i) => new PingGraph.Series(colors[Math.Min(i + (3 - targets.Count), 2)], t.Recent.ToList())).ToList();
@@ -178,7 +178,7 @@ internal sealed class LiveTab : NetTab
             : NetUi.Status(NetUi.GlyphWarn, Theme.Caution, $"{NetUi.Plural(p.Stalls.Count, "stall")} this match, longest {p.LongestGapMs:0} ms",
                 $"{rate}. A stall is a moment when no packets arrived from the server: you feel it as a freeze or a slow-down."));
         foreach (var (at, gap) in p.Stalls.TakeLast(6).Reverse())
-            rows.Add(Ui.Row($"{at:HH:mm:ss}  no packets for {gap:0} ms", null, null, ""));
+            rows.Add(Ui.Row($"{at:HH:mm:ss}  no packets for {gap:0} ms", null, null, "\uE916"));
         _now.Children.Add(Ui.Group(rows));
         _now.Children.Add(Ui.Note("Counted by Windows' event tracing as each packet arrives: the game's real traffic, not ping. If packets keep arriving steadily while the match feels slow, the slowness comes from the game or your opponent, not your line."));
     }
@@ -194,7 +194,7 @@ internal sealed class LiveTab : NetTab
         }
         _sessions.Children.Add(Ui.Group(list.Select(s => (UIElement)Ui.Row(
             $"{s.Game}, {s.Start:ddd d MMM, HH:mm} ({s.TimeOfDay}), {s.Length.TotalMinutes:0} min",
-            Summary(s), null))));
+            Summary(s), null, "\uE7FC"))));
         _sessions.Children.Add(Ui.Note("Saved in " + NetPaths.Sessions + "."));
     }
 
@@ -204,14 +204,14 @@ internal sealed class LiveTab : NetTab
         var parts = new List<string>();
         if (s.ServerPlace != null || s.Server != null)
             parts.Add((s.Path ?? "Server") + " " + (s.ServerPlace ?? s.Server) + (s.Tcp ? " over TCP" : "") + (s.Switches > 0 ? $", moved {NetUi.Plural(s.Switches, "time")}" : ""));
-        if (main is { Stats.Answered: true }) parts.Add($"{main.Name.ToLowerInvariant()} {NetUi.Ms(main.Stats.Median)} median, {NetUi.Pct(main.Stats.LossPercent)} lost");
+        if (main is { Stats.Answered: true }) parts.Add($"{char.ToUpperInvariant(main.Name[0])}{main.Name[1..]} {NetUi.Ms(main.Stats.Median)} median, {NetUi.Pct(main.Stats.LossPercent)} lost");
         if (s.PacketsPerSecond is { } pps)
-            parts.Add($"game packets {pps:0} a second, " + (s.Stalls == 0 ? "no stalls" : $"{NetUi.Plural(s.Stalls, "stall")} (longest {s.LongestGapMs:0} ms)"));
-        if (s.Spikes.Count == 0) parts.Add("no spikes");
+            parts.Add($"Game packets {pps:0} a second, " + (s.Stalls == 0 ? "no stalls" : $"{NetUi.Plural(s.Stalls, "stall")} (longest {s.LongestGapMs:0} ms)"));
+        if (s.Spikes.Count == 0) parts.Add("No spikes");
         else
         {
             var causes = Enum.GetValues<SpikeCause>().Where(c => s.Count(c) > 0).Select(c => $"{s.Count(c)} {Cause(c, s)}");
-            parts.Add($"{s.Spikes.Count} spikes: " + string.Join(", ", causes));
+            parts.Add($"{NetUi.Plural(s.Spikes.Count, "spike")}: " + string.Join(", ", causes));
         }
         return string.Join(". ", parts) + ".";
     }

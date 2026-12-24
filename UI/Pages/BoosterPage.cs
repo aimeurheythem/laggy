@@ -25,7 +25,7 @@ public sealed class BoosterPage : StagePage
     private readonly Dictionary<string, bool[]> _boosts = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _reading = new(StringComparer.OrdinalIgnoreCase);
     private System.Windows.Shapes.Path? _arc;
-    private TextBlock? _percent, _left, _freed, _timer, _held, _cache;
+    private TextBlock? _percent, _left, _freed, _timer, _held, _cache, _smart;
     private ToggleButton? _startup;
     private string? _lastFreed;
     private bool _busy;
@@ -250,6 +250,9 @@ public sealed class BoosterPage : StagePage
             S.SmartBoost = on;
             S.Save();
             Booster.Apply();
+            // Turning it on boosts once right away, so it's plain that it works.
+            if (on) _ = Task.Run(() => Booster.SmartBoostNow("just turned on"));
+            Update();
         });
         var auto = Ui.Switch(S.AutoClean, on =>
         {
@@ -268,9 +271,9 @@ public sealed class BoosterPage : StagePage
         empty.Height = 44;
 
         empty.Margin = new Thickness(0, 0, 18, 0);
-        var size = Ui.Segmented(new[] { ("512 MB", 512), ("1 GB", 1024), ("2 GB", 2048), ("4 GB", 4096) }, S.CleanBelowMb, mb =>
+        var size = Ui.Segmented(new[] { ("512 MB", 512), ("1 GB", 1024), ("2 GB", 2048), ("4 GB", 4096) }, S.CacheLimitMb, mb =>
         {
-            S.CleanBelowMb = mb;
+            S.CacheLimitMb = mb;
             S.Save();
         });
         _startup = Ui.StartupSwitch();
@@ -279,11 +282,12 @@ public sealed class BoosterPage : StagePage
         if (TweakEngine.ReadOnly) smart.IsEnabled = auto.IsEnabled = empty.IsEnabled = false;
 
         _cache = Sub("");
-        Row("Smart boost", Sub("Boosts when memory stays above 90%, never during a game"), smart,
-            "Also deletes temporary files once an hour when they pass 1 GB.");
+        _smart = Sub("");
+        Row("Smart boost", _smart, smart,
+            $"Frees memory when its use stays above {Booster.HighMemory}% (at most every 10 minutes) and after a game closes. Also deletes temporary files once an hour when they pass 1 GB. Never while a game runs.");
         Row("Empty the memory cache", _cache, Ui.Line(empty, auto),
-            "Windows keeps recently used files in memory as standby cache. Some games stutter when Windows has to empty it in the middle of a match; Laggy empties it before that, and each time one of your games starts.");
-        Row("Empty it below", Sub("Free memory left"), size);
+            "Windows keeps recently used files in memory as standby cache. Some games stutter when Windows has to empty it in the middle of a match; Laggy empties it when it passes your limit (at most once a minute), and each time one of your games starts. A PC with plenty of free memory may not feel a difference.");
+        Row("Empty it when it passes", Sub("Checked every few seconds"), size);
         Row("Start with Windows", Sub("Laggy waits in the tray, so all of this stays on"), _startup,
             "Laggy starts hidden when you sign in, without an administrator prompt each time.");
         box.Body.Children.Add(rows);
@@ -310,6 +314,9 @@ public sealed class BoosterPage : StagePage
         var m = MemoryCleaner.Query();
         _cache!.Text = m is not { } q ? "The amounts need administrator rights"
             : $"{Ui.Size(q.Standby)} cached. " + (Booster.CleanCount == 0 ? "Not emptied yet" : $"Emptied {Booster.CleanCount} time{(Booster.CleanCount == 1 ? "" : "s")}, last at {Booster.LastClean:HH:mm}");
+        _smart!.Text = Booster.LastSmart is { } b ? $"Last boost {b.At:HH:mm}, " + (b.Freed > 0 ? $"freed {Ui.Size(b.Freed)}" : "nothing to free")
+            : S.SmartBoost ? $"Watching. Memory is at {load}%, it boosts above {Booster.HighMemory}%"
+            : $"Boosts above {Booster.HighMemory}% memory and after a game";
     }
 
     // ---------------------------------------------------------------- the chosen game's boosts
@@ -338,7 +345,7 @@ public sealed class BoosterPage : StagePage
             return;
         }
         var p = game.Palette;
-        card = new NotchCard(62, 188, 31, NotchCard.Fade(p.Top, p.Bottom, 0.2, 0.6));
+        card = new NotchCard(52, 150, 26, NotchCard.Fade(p.Top, p.Bottom, 0.2, 0.6));
         Tall.Child = card;
         if (BigArt.Of(game) is { } banner) BigArt.Follow(card.Art(banner, 0.10, 0.51, 0, 0.16, 0.62, 0.93), banner, game.Look.Wide);
         else if (game.Small != null) card.Art(new ImageBrush(game.Small) { Stretch = Stretch.UniformToFill }, 0.10, 0.51, 0, 0.16, 0.62, 0.93);
@@ -350,14 +357,14 @@ public sealed class BoosterPage : StagePage
             bool chosen = g == game;
             var b = new Button
             {
-                Style = Ui.S("Shape"), Tag = new CornerRadius(26), Width = 52, Height = 52, Background = chosen ? Brushes.White : p.Deep, Margin = new Thickness(4, 3, 4, 3), ToolTip = g.Name,
+                Style = Ui.S("Shape"), Tag = new CornerRadius(26), Width = 52, Height = 52, Background = chosen ? Brushes.White : p.Deep, Margin = new Thickness(3, 3, 3.7, 3), ToolTip = g.Name,
                 Content = new Ellipse { Width = 46, Height = 46, Fill = g.AvatarBrush },
             };
             AutomationProperties.SetName(b, chosen ? g.Name + ", chosen" : g.Name);
             b.Click += (_, _) => Library.Select(g);
             faces.Children.Add(b);
         }
-        var picker = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Content = faces, Margin = new Thickness(26, 46, 26, 0), VerticalAlignment = VerticalAlignment.Top };
+        var picker = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Content = faces, Margin = new Thickness(20, 42, 20, 0), VerticalAlignment = VerticalAlignment.Top };
         picker.PreviewMouseWheel += (_, e) =>
         {
             if (picker.ScrollableWidth <= 0) return;
@@ -369,10 +376,10 @@ public sealed class BoosterPage : StagePage
         var options = GameTweaks.OptionsFor(game.Exe).ToArray();
         bool known = _boosts.TryGetValue(game.Exe, out var on);
         int count = known ? on!.Count(o => o) : 0;
-        var body = Ui.Stack(CardParts.Label(game.Name, 38, p.Ink, FontWeights.Bold),
-            CardParts.Label(!known ? "Reading its boosts" : count == 0 ? "No boosts on" : $"{count} of {options.Length} boosts on", 20, p.Mute, FontWeights.Bold, -4),
+        var body = Ui.Stack(CardParts.Label(game.Name, 32, p.Ink, FontWeights.Bold),
+            CardParts.Label(!known ? "Reading its boosts" : count == 0 ? "No boosts on" : $"{count} of {options.Length} boosts on", 17, p.Mute, FontWeights.Bold, -2),
             new Border { Height = 11 });
-        body.Margin = new Thickness(30, 0, 30, 29);
+        body.Margin = new Thickness(22, 0, 22, 22);
         body.VerticalAlignment = VerticalAlignment.Bottom;
         for (int i = 0; i < options.Length; i++) body.Children.Add(BoostPill(game, options, i, known && on![i], known));
         card.Body.Children.Add(body);
@@ -405,7 +412,7 @@ public sealed class BoosterPage : StagePage
         var option = options[i];
         var (name, why) = Short(option);
         var ink = on ? Brushes.White : (Brush)p.Ink;
-        var text = Ui.Stack(CardParts.Label(name, 16.5, ink, FontWeights.Bold), CardParts.Label(why, 13, ink, FontWeights.Medium, -1));
+        var text = Ui.Stack(CardParts.Label(name, 15.5, ink, FontWeights.Bold), CardParts.Label(why, 13, ink, FontWeights.Medium, -1));
         text.VerticalAlignment = VerticalAlignment.Center;
         var mark = new Border
         {
@@ -418,7 +425,7 @@ public sealed class BoosterPage : StagePage
         row.Children.Add(text);
         var b = new Button
         {
-            Style = Ui.S("Shape"), Tag = new CornerRadius(29), Height = 58, Margin = new Thickness(0, 7, 0, 0), Padding = new Thickness(22, 0, 6, 0), HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Style = Ui.S("Shape"), Tag = new CornerRadius(29), Height = 58, Margin = new Thickness(0, 7, 0, 0), Padding = new Thickness(20, 0, 6, 0), HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Background = on ? p.Pill : new SolidColorBrush(Color.FromArgb(0x80, 0xFF, 0xFF, 0xFF)), Content = row, FocusVisualStyle = Ui.S("Focus"),
             ToolTip = TweakEngine.ReadOnly ? option.Description + " " + NeedsAdmin : option.Description, IsEnabled = known && !TweakEngine.ReadOnly,
         };

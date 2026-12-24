@@ -23,7 +23,7 @@ public sealed class HomePage(MainWindow window) : StagePage
 
     protected override FrameworkElement Build()
     {
-        _look.Tick += (_, _) => _ = Library.CheckRunningAsync();
+        _look.Tick += (_, _) => { if (window.IsVisible) _ = Library.CheckRunningAsync(); }; // not from the tray
         GameLaunch.Changed += Library.SessionChanged;
         return base.Build();
     }
@@ -53,7 +53,7 @@ public sealed class HomePage(MainWindow window) : StagePage
 
         // Your games: every game but the one shown big.
         var games = Library.Games.Where(g => g != Library.Selected).ToList();
-        int fit = Math.Max(2, (int)((LeftWidth + 14) / 196));
+        int fit = Math.Max(2, (int)((LeftWidth + 14) / 219));
         _first = Math.Clamp(_first, 0, Math.Max(0, games.Count - fit));
         var cards = new Grid();
         for (int i = 0; i < fit; i++)
@@ -66,7 +66,7 @@ public sealed class HomePage(MainWindow window) : StagePage
         }
         Put(Head("Your games", new Thickness(0, 0, 0, 20), Arrows(games.Count, fit, cards)), 0);
         Put(cards, 1);
-        Put(Head("Match history", new Thickness(10, 34, 14, 27), Filters()), 2);
+        Put(Head("Match history", new Thickness(10, 34, 0, 27), Filters()), 2);
         Put(History(), 3);
         Left.Child = left;
         Tall.Child = Hero();
@@ -134,8 +134,8 @@ public sealed class HomePage(MainWindow window) : StagePage
     {
         var line = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var ids = Library.History.GroupBy(h => h.GameId).OrderByDescending(g => g.Count()).Take(3).Select(g => (Id: (string?)g.Key, Name: g.First().GameName)).ToList();
-        if (ids.Count < 2) return line;
-        foreach (var (id, name) in ids.Prepend((null, "All matches")))
+        if (ids.Count == 0) return line;
+        if (ids.Count > 1) foreach (var (id, name) in ids.Prepend((null, "All matches")))
         {
             bool on = _filter == id;
             var b = new Button { Style = Ui.S("Shape"), Tag = new CornerRadius(12), Background = Brushes.Transparent, Foreground = on ? Theme.Fg : Theme.B("#B3A9BD"), FontSize = 15, FontWeight = on ? FontWeights.Bold : FontWeights.SemiBold, Content = name, Padding = new Thickness(4), Margin = new Thickness(18, 0, 0, 0), FocusVisualStyle = Ui.S("Focus") };
@@ -147,6 +147,10 @@ public sealed class HomePage(MainWindow window) : StagePage
             };
             line.Children.Add(b);
         }
+        var all = new Button { Style = Ui.S("Shape"), Tag = new CornerRadius(19), Height = 38, Background = Theme.Control, Foreground = Theme.Fg, FontSize = 14, FontWeight = FontWeights.Bold, Content = $"See all {Library.History.Sum(h => h.Matches):#,0}", Padding = new Thickness(18, 0, 18, 1), Margin = new Thickness(20, -4, 0, -4), FocusVisualStyle = Ui.S("Focus") };
+        AutomationProperties.SetName(all, "See every match");
+        all.Click += (_, _) => window.NavigateTo(MatchHistoryPage.NavTitle);
+        line.Children.Add(all);
         return line;
     }
 
@@ -245,18 +249,18 @@ public sealed class HomePage(MainWindow window) : StagePage
         else card.Body.Children.Add(new Ellipse { Width = 220, Height = 220, Fill = game.AvatarBrush, VerticalAlignment = VerticalAlignment.Center });
 
         bool on = Library.Boosted(game);
-        var bolt = CardParts.Round(Ph.Bolt, 68, 34, on ? Brushes.White : p.End, on ? p.Deep : Brushes.White, GameState.BoltTip(game), () => Library.FlipBoost(game));
-        var face = CardParts.Face(game.AvatarBrush, 68);
-        var name = CardParts.Label(state.Status, 24, p.Ink, FontWeights.Bold);
-        var seal = Ph.Icon(Ph.Seal, 26, p.Ink);
-        seal.Margin = new Thickness(14, 2, 0, 0);
+        var bolt = CardParts.Round(Ph.Bolt, 54, 27, on ? Brushes.White : p.End, on ? p.Deep : Brushes.White, GameState.BoltTip(game), () => Library.FlipBoost(game));
+        var face = CardParts.Face(game.AvatarBrush, 54);
+        var name = CardParts.Label(state.Status, 19, p.Ink, FontWeights.Bold);
+        var seal = Ph.Icon(Ph.Seal, 19, p.Ink);
+        seal.Margin = new Thickness(7, 2, 0, 0);
         seal.HorizontalAlignment = HorizontalAlignment.Left;
         var status = new DockPanel { Children = { name } };
         if (game.Installed) status.Children.Add(seal);
-        var who = Ui.Stack(status, CardParts.Label(game.Played, 15.5, p.Mute, FontWeights.Medium));
+        var who = Ui.Stack(status, CardParts.Label(game.Played, 14, p.Mute, FontWeights.Medium));
         who.VerticalAlignment = VerticalAlignment.Center;
         who.Margin = new Thickness(10, 0, 10, 0);
-        var top = new DockPanel { Margin = new Thickness(30, 50, 30, 0), Height = 68, VerticalAlignment = VerticalAlignment.Top };
+        var top = new DockPanel { Margin = new Thickness(24, 44, 24, 0), Height = 54, VerticalAlignment = VerticalAlignment.Top };
         DockPanel.SetDock(bolt, Side.Right);
         top.Children.Add(face);
         top.Children.Add(bolt);
@@ -264,23 +268,22 @@ public sealed class HomePage(MainWindow window) : StagePage
         card.Body.Children.Add(top);
 
         Button sliders = null!;
-        sliders = CardParts.Round(Ph.Sliders, 68, 34, p.Deep, Brushes.White, "Settings while you play", () => SessionSwitches.Open(sliders, game, window));
+        sliders = CardParts.Round(Ph.Sliders, 54, 27, p.Deep, Brushes.White, "Settings while you play", () => SessionSwitches.Open(sliders, game, window));
         sliders.HorizontalAlignment = HorizontalAlignment.Right;
         sliders.VerticalAlignment = VerticalAlignment.Top;
-        sliders.Margin = new Thickness(0, 128, 30, 0);
+        sliders.Margin = new Thickness(0, 107, 24, 0);
         card.Body.Children.Add(sliders);
         _sliders = sliders;
 
-        var fps = CardParts.Label(game.Fps is { } f ? $"{f:0} fps" : "No fps", 19, Brushes.White, FontWeights.Bold);
+        var fps = CardParts.Label(game.Fps is { } f ? $"{f:0} fps" : "No fps", 16, Brushes.White, FontWeights.Bold);
         fps.VerticalAlignment = VerticalAlignment.Center;
-        fps.Margin = new Thickness(6, 0, 0, 0);
-        var stat = new Border { Height = 68, CornerRadius = new CornerRadius(34), Background = p.Soft, Padding = new Thickness(17, 0, 17, 0), Margin = new Thickness(0, 0, 11, 0), ToolTip = GameState.FpsTip(game), Child = Ui.Line(Ph.Icon(Ph.Speed, 28, Brushes.White), fps) };
-        var play = CardParts.Pill(state.Action, state.Icon, 68, 18.5, 22, p.Pill, p.End, () => _ = Library.PlayAsync(game));
+        var stat = new Border { Height = 54, CornerRadius = new CornerRadius(27), Background = p.Soft, Padding = new Thickness(16, 0, 16, 0), Margin = new Thickness(0, 0, 8, 0), ToolTip = GameState.FpsTip(game), Child = fps };
+        var play = CardParts.Pill(state.Label, state.Icon, 54, 17, 20, p.Pill, p.End, () => _ = Library.PlayAsync(game));
         play.ToolTip = state.Tip;
         play.IsEnabled = state.Enabled;
         AutomationProperties.SetHelpText(play, state.Tip);
-        var pin = CardParts.Round(Library.Pinned(game) ? Ph.Bookmark : Ph.BookmarkLine, 68, 34, Brushes.White, p.Deep, GameState.PinTip(game), () => Library.FlipPin(game));
-        pin.Margin = new Thickness(11, 0, 0, 0);
+        var pin = CardParts.Round(Library.Pinned(game) ? Ph.Bookmark : Ph.BookmarkLine, 54, 27, Brushes.White, p.Deep, GameState.PinTip(game), () => Library.FlipPin(game));
+        pin.Margin = new Thickness(8, 0, 0, 0);
         var row = new DockPanel();
         DockPanel.SetDock(stat, Side.Left);
         DockPanel.SetDock(pin, Side.Right);
@@ -288,11 +291,11 @@ public sealed class HomePage(MainWindow window) : StagePage
         row.Children.Add(pin);
         row.Children.Add(play);
         var bottom = Ui.Stack(
-            CardParts.Label(game.Name, 38, p.Ink, FontWeights.Bold),
-            CardParts.Label(game.Line, 27, p.Mute, FontWeights.Bold, -5),
-            new Border { Height = 21 }, row);
+            CardParts.Label(game.Name, 32, p.Ink, FontWeights.Bold),
+            CardParts.Label(game.Line, 19, p.Mute, FontWeights.Bold, -2),
+            new Border { Height = 18 }, row);
         bottom.VerticalAlignment = VerticalAlignment.Bottom;
-        bottom.Margin = new Thickness(30, 0, 30, 29);
+        bottom.Margin = new Thickness(24, 0, 24, 24);
         card.Body.Children.Add(bottom);
         if (_heroExe != null && _heroExe != game.Exe) CardParts.Slide(card, 40);
         _heroExe = game.Exe;

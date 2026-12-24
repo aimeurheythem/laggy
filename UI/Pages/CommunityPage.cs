@@ -17,7 +17,7 @@ namespace Laggy;
 /// </summary>
 public sealed class CommunityPage : PageBase, ICommunityHost
 {
-    private const string NavTitle = "Community";
+    internal const string NavTitle = "Community";
     private const double WideWidth = 900; // below this the right column folds into chips and a bell menu
     private const double HugeWidth = 1380; // from here: a column on each side of the feed
     private static CommunityClient Api => CommunityClient.Shared;
@@ -59,8 +59,6 @@ public sealed class CommunityPage : PageBase, ICommunityHost
 
     // Account state.
     private CancellationTokenSource? _signIn;
-    private readonly List<Notice> _notices = [];
-    private bool _noticesChecked;
     private DispatcherTimer? _searchDelay;
     private TextBox? _search;
 
@@ -117,6 +115,13 @@ public sealed class CommunityPage : PageBase, ICommunityHost
 
         Grid.SetRowSpan(_overlay, 2);
         _root.Children.Add(_overlay);
+        Notices.Changed += () =>
+        {
+            // Only the side cards: the bar above holds the search box, which may be in use.
+            if (_view == Screen.None) return;
+            Rails();
+            BuildSide();
+        };
         return _root;
     }
 
@@ -136,17 +141,15 @@ public sealed class CommunityPage : PageBase, ICommunityHost
         VideoBox.PauseAll();
     }
 
-    /// <summary>One check at startup for comments on the user's posts, shown as a dot on the sidebar item. Skipped while a game runs.</summary>
-    internal static async Task CheckAtStartup(MainWindow window)
+    /// <summary>One check at startup for likes, comments and replies, shown on the bell. Skipped while a game runs.</summary>
+    internal static async Task CheckAtStartup()
     {
         if (App.SelfTest || !CommunityConfig.Ready || !Api.SignedIn) return;
         try
         {
             if (await Task.Run(() => Net.NetServices.Games.Find()) != null) return;
             await Api.RefreshUser(); // name and picture may have changed on Discord; also feeds the sidebar picture
-            if (!Api.SignedIn) return;
-            var found = await Api.Notifications(AppSettings.Current.CommunitySeen);
-            if (found.Count > 0) window.SetBadge(NavTitle, true);
+            await Notices.CheckAsync(TimeSpan.Zero);
         }
         catch (CommunityException) { }
         catch (Exception ex) { Log.Write("Community: startup notifications check failed: " + ex.Message); }
@@ -197,9 +200,15 @@ public sealed class CommunityPage : PageBase, ICommunityHost
         _main.Children.Add(Kit.CardBox(panel));
         if (!App.SelfTest) return;
         // The self-test looks at the example posts, which are read from this PC.
+        _main.Children.Add(Kit.CardBox(NoticeList(5)));
+        TestVideo = new VideoBox(new MediaItem { Type = "video" }, 320) { Margin = new Thickness(0, 14, 0, 14) };
+        _main.Children.Add(TestVideo);
         _main.Children.Add(_samples);
         DrawSamples();
     }
+
+    /// <summary>Self-test: the player it tries with a sound that comes with Windows.</summary>
+    internal static VideoBox? TestVideo { get; private set; }
 
     // ---------------------------------------------------------------- top bar
 
@@ -268,7 +277,7 @@ public sealed class CommunityPage : PageBase, ICommunityHost
         if (user != null && !_wide)
         {
             Button? bell = null;
-            bell = Kit.IconButton(Kit.GBell, "Replies to you", () => ShowNoticesPopup(bell!), 16);
+            bell = Kit.IconButton(Kit.GBell, "Notifications", () => ShowNoticesPopup(bell!), 16);
             right.Children.Add(bell);
         }
         var create = new Button
@@ -422,7 +431,7 @@ public sealed class CommunityPage : PageBase, ICommunityHost
         if (!_wide) return;
         var feeds = SideCard("Feeds", Feeds());
         var rules = SideCard("Before you post", Rules());
-        var you = User != null ? SideCard("Replies to you", NoticeList(_huge ? 6 : 4)) : JoinCard();
+        var you = User != null ? SideCard("Notifications", NoticeList(_huge ? 6 : 4)) : JoinCard();
         foreach (var card in _huge ? new[] { feeds, rules } : []) _left.Children.Add(card);
         foreach (var card in _huge ? new[] { you } : [feeds, you, rules]) _side.Children.Add(card);
     }
@@ -574,22 +583,22 @@ public sealed class CommunityPage : PageBase, ICommunityHost
         return panel;
     }
 
-    // ---------------------------------------------------------------- replies to you
+    // ---------------------------------------------------------------- likes, comments and replies
 
     private UIElement NoticeList(int max)
     {
         var panel = new StackPanel { Margin = new Thickness(6, 0, 6, 8) };
-        if (!_noticesChecked)
+        if (!Notices.Checked)
         {
             panel.Children.Add(Inset(Kit.Text("Checking…", 13, Theme.Dim)));
             return panel;
         }
-        if (_notices.Count == 0)
+        if (Notices.Items.Count == 0)
         {
-            panel.Children.Add(Inset(Kit.Text("When someone comments on your posts, it shows here.", 13, Theme.Dim)));
+            panel.Children.Add(Inset(Kit.Text("When someone likes or comments on your posts, or replies to you, it shows here.", 13, Theme.Dim)));
             return panel;
         }
-        foreach (var n in _notices.Take(max)) panel.Children.Add(NoticeRow(n));
+        foreach (var n in Notices.Items.Take(max)) panel.Children.Add(NoticeRow(n));
         return panel;
     }
 
@@ -604,16 +613,16 @@ public sealed class CommunityPage : PageBase, ICommunityHost
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
-        grid.Children.Add(Kit.Avatar(n.Author, n.AuthorAvatar, 34));
-        var text = new StackPanel { Margin = new Thickness(10, 0, 0, 0) };
+        grid.Children.Add(NotificationPanel.Picture(n, 34));
+        var text = new StackPanel { Margin = new Thickness(14, 0, 0, 0) };
         var line = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13, Foreground = Theme.Sub };
         line.Inlines.Add(new System.Windows.Documents.Run(n.Author) { FontWeight = FontWeights.SemiBold, Foreground = Theme.Fg });
-        line.Inlines.Add(new System.Windows.Documents.Run(" commented: " + Short(n.Text, 70)));
+        line.Inlines.Add(new System.Windows.Documents.Run(" " + Notices.Verb(n.Kind) + (n.Text.Length > 0 ? ": " + Kit.OneLine(n.Text, 70) : "")));
         text.Children.Add(line);
-        text.Children.Add(new TextBlock { Text = PostText.Ago(n.CreatedAt), FontSize = 12, Foreground = Theme.Accent, Margin = new Thickness(0, 2, 0, 0) });
+        text.Children.Add(new TextBlock { Text = PostText.Ago(n.CreatedAt), FontSize = 12, Foreground = Notices.IsNew(n) ? Theme.Accent : Theme.Dim, Margin = new Thickness(0, 2, 0, 0) });
         Grid.SetColumn(text, 1);
         grid.Children.Add(text);
-        var b = new Button { Style = Ui.S("Ghost"), Content = grid, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 8, 10, 8), ToolTip = "On: " + Short(n.PostText, 80) };
+        var b = new Button { Style = Ui.S("Ghost"), Content = grid, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 8, 10, 8), ToolTip = "On: " + Kit.OneLine(n.PostText, 80) };
         b.Click += (_, _) => OpenPost(n.PostId);
         return b;
     }
@@ -621,7 +630,7 @@ public sealed class CommunityPage : PageBase, ICommunityHost
     private void ShowNoticesPopup(Button anchor)
     {
         var panel = new StackPanel();
-        panel.Children.Add(new TextBlock { Text = "Replies to you", FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = Theme.Fg, Margin = new Thickness(16, 14, 16, 8) });
+        panel.Children.Add(new TextBlock { Text = "Notifications", FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = Theme.Fg, Margin = new Thickness(16, 14, 16, 8) });
         panel.Children.Add(NoticeList(8));
         var card = Kit.CardBox(panel);
         card.Width = 340;
@@ -629,6 +638,7 @@ public sealed class CommunityPage : PageBase, ICommunityHost
         var popup = new Popup { PlacementTarget = anchor, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, Child = card, HorizontalOffset = -280 };
         foreach (var b in FindButtons(panel)) b.Click += (_, _) => popup.IsOpen = false;
         popup.IsOpen = true;
+        Notices.MarkSeen();
     }
 
     private static IEnumerable<Button> FindButtons(Panel panel)
@@ -638,29 +648,6 @@ public sealed class CommunityPage : PageBase, ICommunityHost
             if (child is Button b) yield return b;
             else if (child is Panel p) foreach (var inner in FindButtons(p)) yield return inner;
         }
-    }
-
-    private static string Short(string s, int max)
-    {
-        s = s.ReplaceLineEndings(" ").Trim();
-        return s.Length <= max ? s : s[..(max - 1)].TrimEnd() + "…";
-    }
-
-    private async Task LoadNotices()
-    {
-        if (!Api.SignedIn || _noticesChecked) return;
-        try
-        {
-            var since = AppSettings.Current.CommunitySeen;
-            var found = await Api.Notifications(since);
-            _notices.InsertRange(0, found.Where(f => _notices.All(n => n.CommentId != f.CommentId)));
-            AppSettings.Current.CommunitySeen = found.Count > 0 ? found.Max(r => r.CreatedAt) : since ?? DateTimeOffset.UtcNow;
-            AppSettings.Current.Save();
-            (Application.Current.MainWindow as MainWindow)?.SetBadge(NavTitle, false);
-        }
-        catch (CommunityException) { }
-        _noticesChecked = true;
-        if (_view != Screen.None) Relayout();
     }
 
     // ---------------------------------------------------------------- feed
@@ -681,7 +668,7 @@ public sealed class CommunityPage : PageBase, ICommunityHost
         _main.Children.Add(_footer);
         _main.Children.Add(_samples); // dev build examples go under the real posts, so a new post is always on top
         Relayout();
-        _ = LoadNotices();
+        _ = Notices.CheckAsync(TimeSpan.FromMinutes(1));
         await Reload();
     }
 
@@ -1027,7 +1014,7 @@ public sealed class CommunityPage : PageBase, ICommunityHost
         if (item.AuthorBanned) tags.Children.Add(Spaced(Kit.Chip("Author banned", Theme.Critical, Theme.CriticalSoft)));
         if (item.MediaCount > 0) tags.Children.Add(Spaced(Kit.Chip(item.MediaCount == 1 ? "1 attachment" : $"{item.MediaCount} attachments", Theme.Sub, Theme.Control)));
         panel.Children.Add(tags);
-        var text = Kit.Text(Short(item.Text, 280), 14, Theme.Fg);
+        var text = Kit.Text(Kit.OneLine(item.Text, 280), 14, Theme.Fg);
         text.Margin = new Thickness(0, 10, 0, 4);
         panel.Children.Add(text);
         var reports = item.Reports == 1 ? "1 open report" : $"{item.Reports} open reports";
@@ -1106,8 +1093,8 @@ public sealed class CommunityPage : PageBase, ICommunityHost
     /// <summary>Signed in or out: per-user state (likes, "mine", replies to you) must be read again.</summary>
     private void AccountChanged()
     {
-        _noticesChecked = false;
-        _notices.Clear();
+        Notices.Clear();
+        _ = Notices.CheckAsync(TimeSpan.Zero);
         if (_view == Screen.Post && _openPost is long open) _ = ShowPost(open);
         else if (_view == Screen.Queue && User?.IsAdmin == true) _ = ShowQueue();
         else _ = ShowFeed();

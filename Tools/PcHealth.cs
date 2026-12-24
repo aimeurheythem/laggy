@@ -38,7 +38,7 @@ internal static class PcHealth
         {
             using (p)
             {
-                if (p.Id <= 4 || p.Id == front || Untouchable.Contains(p.ProcessName) || games.Contains(p.ProcessName)) continue;
+                if (p.Id <= 4 || p.Id == front || p.Id == Environment.ProcessId || Untouchable.Contains(p.ProcessName) || games.Contains(p.ProcessName)) continue;
                 var h = OpenProcess(0x1000 | 0x0100 /* QUERY_LIMITED_INFORMATION | SET_QUOTA */, false, p.Id);
                 if (h == IntPtr.Zero) continue;
                 EmptyWorkingSet(h);

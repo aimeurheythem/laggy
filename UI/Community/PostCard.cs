@@ -593,6 +593,12 @@ public sealed class PostCard : Border
         if (c.Mine) like.Visibility = c.Score > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (c.Mine) like.Text = c.Score == 1 ? "1 like" : $"{c.Score} likes";
         line.Children.Add(like);
+        if (!c.Mine)
+        {
+            var reply = Small("Reply", null, Theme.Sub, true);
+            reply.MouseLeftButtonUp += (_, _) => ReplyTo(c.Author);
+            line.Children.Add(reply);
+        }
 
         if (_post.IsQuestion && _post.Mine && !c.Hidden)
         {
@@ -714,6 +720,19 @@ public sealed class PostCard : Border
         box.CaretIndex = box.Text.Length;
     }
 
+    private TextBox? _writer;
+
+    /// <summary>Starts a comment with "@Name ", which is how the other person gets a "replied to you" notification.</summary>
+    private void ReplyTo(string name)
+    {
+        if (!_host.CanPost() || _writer is not { } box) return;
+        var tag = "@" + name + " ";
+        if (!box.Text.StartsWith(tag, StringComparison.OrdinalIgnoreCase)) box.Text = tag + box.Text;
+        box.Focus();
+        box.CaretIndex = box.Text.Length;
+        box.BringIntoView();
+    }
+
     /// <summary>The comment box at the bottom: avatar, rounded field, send. Enter sends, Shift+Enter starts a new line.</summary>
     private Grid Writer(StackPanel list)
     {
@@ -734,6 +753,7 @@ public sealed class PostCard : Border
             MaxHeight = 160,
             Margin = new Thickness(10, 0, 6, 0),
         };
+        _writer = box;
         Kit.PassWheel(box, _host.Scroller);
         Grid.SetColumn(box, 1);
         grid.Children.Add(box);

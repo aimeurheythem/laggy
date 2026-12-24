@@ -12,13 +12,14 @@
     <ApplicationIcon>Assets\Laggy.ico</ApplicationIcon>
     <!-- The real app always runs as administrator. A self-test build (-p:SelfTest=true) runs unelevated and read-only. -->
     <ApplicationManifest Condition="'$(SelfTest)' != 'true'">app.manifest</ApplicationManifest>
-    <Version>2.0.0</Version>
+    <Version>2.1.3</Version>
     <!-- Every build is the dev build (Core/Edition.cs: own data folder and names, DEV badge) except the installer's. -->
     <DefineConstants Condition="'$(LaggyInstaller)' != 'true'">$(DefineConstants);DEV</DefineConstants>
     <Product>Laggy</Product>
     <AssemblyTitle>Laggy</AssemblyTitle>
     <Description>Windows 10/11 gaming and latency tuner</Description>
     <TieredPGO>true</TieredPGO>
+    <StartupObject>Laggy.Program</StartupObject>
     <!-- WPF reads the DPI mode from app.manifest; the WinForms analyzer wants an API call instead. -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>

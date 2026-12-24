@@ -641,6 +641,28 @@
         <Style TargetType="ToolTip" BasedOn="{StaticResource Tip}"/>
 
         <!-- Rows of a group: no own chrome, hover tint only -->
+        <!-- A list line that draws itself: only a hairline under it, and the row lights up under the pointer -->
+        <Style x:Key="PlainRow" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+            <Setter Property="Foreground" Value="{x:Static z:Theme.Fg}"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd" Background="Transparent" BorderBrush="{x:Static z:Theme.Hairline}" BorderThickness="0,0,0,1">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{x:Static z:Theme.GroupHover}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="AppRow" TargetType="ListBoxItem">
             <!-- Without this, text with no colour of its own (the app name) takes Windows' default black. -->
             <Setter Property="Foreground" Value="{x:Static z:Theme.Fg}"/>

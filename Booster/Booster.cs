@@ -123,6 +123,8 @@ internal static class Booster
     private const long Mb = 1024 * 1024;
     private static Timer? _timer;
     private static readonly HashSet<string> Running = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>True while one of My Games runs.</summary>
+    public static bool Playing => Running.Count > 0;
 
     public static int CleanCount { get; private set; }
     public static DateTime? LastClean { get; private set; }
@@ -164,39 +166,72 @@ internal static class Booster
         return ok;
     }
 
-    private static DateTime _lastSmartMemory = DateTime.MinValue, _lastSmartTemp = DateTime.Now;
-    private static int _highMemoryTicks;
+    // ---------------------------------------------------------------- the memory cache
+
+    /// <summary>After emptying, the cache is left alone this long, so Windows isn't made to read the same files again and again.</summary>
+    internal static readonly TimeSpan EmptyPause = TimeSpan.FromMinutes(1);
 
     /// <summary>
-    /// Like PC Manager's smart boost: frees memory when it stays above 90% (at most every 10 minutes),
-    /// and deletes old temporary files once an hour when they pass 1 GB. Never while one of your games runs.
+    /// Why the cache should be emptied now, or null: it grew past the chosen limit, or free memory is almost gone while
+    /// there is still cache to give back.
     /// </summary>
-    private static void SmartBoost()
+    internal static string? EmptyReason(long free, long standby, long limit, TimeSpan sinceLast)
+    {
+        if (sinceLast < EmptyPause) return null;
+        if (standby > limit) return $"the cache passed {limit / Mb} MB";
+        return free < 512 * Mb && standby > 512 * Mb ? "free memory low" : null;
+    }
+
+    // ---------------------------------------------------------------- smart boost
+
+    /// <summary>Memory use, in percent, that counts as high when it stays there for <see cref="HighTicks"/> checks.</summary>
+    internal const int HighMemory = 75, HighTicks = 3;
+    private static readonly TimeSpan SmartPause = TimeSpan.FromMinutes(10);
+    private static DateTime _lastSmartMemory = DateTime.MinValue, _nextTempCheck = DateTime.Now.AddMinutes(2);
+    private static int _highMemoryTicks;
+
+    /// <summary>When smart boost last freed memory since Laggy started, how much, and why.</summary>
+    public static (DateTime At, long Freed, string Why)? LastSmart { get; private set; }
+
+    internal static bool SmartDue(int highTicks, TimeSpan sinceLast) => highTicks >= HighTicks && sinceLast > SmartPause;
+
+    /// <summary>Frees memory once, for smart boost. Not while one of your games runs.</summary>
+    public static void SmartBoostNow(string why)
+    {
+        if (TweakEngine.ReadOnly || Running.Count > 0) return;
+        _lastSmartMemory = DateTime.Now;
+        _highMemoryTicks = 0;
+        long freed = PcHealth.FreeMemory();
+        LastSmart = (DateTime.Now, freed, why);
+        Log.Write($"Smart boost: freed {Ui.Size(freed)} of memory ({why})");
+    }
+
+    /// <summary>
+    /// Frees memory when it stays high (at most every 10 minutes) and after a game closes, and deletes old temporary
+    /// files once an hour when they pass 1 GB. Never while one of your games runs.
+    /// </summary>
+    private static void SmartBoost(bool gameClosed)
     {
         if (!S.SmartBoost || Running.Count > 0) return;
-        _highMemoryTicks = SystemInfo.Memory().Load >= 90 ? _highMemoryTicks + 1 : 0;
-        if (_highMemoryTicks >= 3 && DateTime.Now - _lastSmartMemory > TimeSpan.FromMinutes(10))
-        {
-            _lastSmartMemory = DateTime.Now;
-            _highMemoryTicks = 0;
-            Log.Write($"Smart boost: freed {Ui.Size(PcHealth.FreeMemory())} of memory (usage was above 90%)");
-        }
-        if (DateTime.Now - _lastSmartTemp > TimeSpan.FromHours(1))
-        {
-            _lastSmartTemp = DateTime.Now;
-            if (Cleanup.TempSize() > 1L << 30) Log.Write($"Smart boost: deleted {Ui.Size(Cleanup.CleanTemp())} of temporary files");
-        }
+        _highMemoryTicks = SystemInfo.Memory().Load >= HighMemory ? _highMemoryTicks + 1 : 0;
+        if (gameClosed) SmartBoostNow("a game closed");
+        else if (SmartDue(_highMemoryTicks, DateTime.Now - _lastSmartMemory)) SmartBoostNow($"use stayed above {HighMemory}%");
+        if (DateTime.Now < _nextTempCheck) return;
+        _nextTempCheck = DateTime.Now.AddHours(1);
+        if (Cleanup.TempSize() > 1L << 30) Log.Write($"Smart boost: deleted {Ui.Size(Cleanup.CleanTemp())} of temporary files");
     }
+
+    private static int _ticking;
 
     private static void Tick(object? _)
     {
+        if (Interlocked.Exchange(ref _ticking, 1) == 1) return; // the check before is still freeing memory
         try
         {
-            if (S.AutoClean && MemoryCleaner.Query() is { } m && m.Free < S.CleanBelowMb * Mb && m.Standby > 512 * Mb)
-                Clean("free memory low");
-
-            SmartBoost();
-
+            bool playing = Running.Count > 0;
+            // A game taken out of My Games while it runs is not watched any more.
+            var names = S.Games.Select(g => Path.GetFileNameWithoutExtension(g)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            Running.RemoveWhere(n => !names.Contains(n));
             foreach (var game in S.Games)
             {
                 var name = Path.GetFileNameWithoutExtension(game);
@@ -210,7 +245,13 @@ internal static class Booster
                 }
                 else if (!up) Running.Remove(name);
             }
+
+            if (S.AutoClean && MemoryCleaner.Query() is { } m
+                && EmptyReason(m.Free, m.Standby, S.CacheLimitMb * Mb, DateTime.Now - (LastClean ?? DateTime.MinValue)) is { } reason)
+                Clean(reason);
+            SmartBoost(gameClosed: playing && Running.Count == 0);
         }
         catch (Exception ex) { Log.Write("Booster: " + ex.Message); }
+        finally { Volatile.Write(ref _ticking, 0); }
     }
 }

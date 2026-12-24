@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Laggy;
 
@@ -185,7 +186,9 @@ public sealed class AppSettings
     public bool HoldTimer { get; set; }
     public bool AutoClean { get; set; }
     public bool SmartBoost { get; set; }
-    public int CleanBelowMb { get; set; } = 1024;
+    /// <summary>The memory cache is emptied when it grows past this many MB (the saved name is from when it meant free memory).</summary>
+    [JsonPropertyName("CleanBelowMb")]
+    public int CacheLimitMb { get; set; } = 1024;
     public bool RestorePointFirst { get; set; } = true;
     /// <summary>FPS counter in the top-right corner while Laggy runs.</summary>
     public bool FpsOverlay { get; set; } = true;

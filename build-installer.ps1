@@ -12,7 +12,8 @@ if (Test-Path $zip) { Remove-Item $zip -Force }
 
 # LaggyInstaller=true: the installed edition (no DEV badge, %ProgramData%\Laggy); every other build is the dev edition.
 # Its own bin and obj folders, so the dev build in bin\Release stays the dev build.
-dotnet publish (Join-Path $root 'Laggy.csproj') -c Release -o $stage -p:LaggyInstaller=true "-p:OutDir=$out\installer-bin\" "-p:IntermediateOutputPath=$out\installer-obj\"
+# PublishReadyToRun: compiled ahead, so Windows doesn't have to do that at every start.
+dotnet publish (Join-Path $root 'Laggy.csproj') -c Release -r win-x64 --self-contained false -p:PublishReadyToRun=true -o $stage -p:LaggyInstaller=true "-p:OutDir=$out\installer-bin\" "-p:IntermediateOutputPath=$out\installer-obj\"
 if ($LASTEXITCODE -ne 0) { throw 'Publishing Laggy failed.' }
 Get-ChildItem $stage -Recurse -Filter *.pdb | Remove-Item -Force
 

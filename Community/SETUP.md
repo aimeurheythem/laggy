@@ -12,6 +12,7 @@ The Community page talks to a Supabase project you own. Until `CommunityConfig.c
 1. Open SQL Editor > New query.
 2. Paste all of `supabase-setup.sql` and run it once. It also creates the public `media` storage bucket for pictures and videos (50 MB per file, JPEG and MP4 only).
 3. Updating from the first version (threads and replies)? Run the new file again. It rebuilds the posts, comments, likes and reports tables, so **every existing post is deleted**. Profiles and moderators stay.
+4. Set up before Laggy 2.1? Paste and run `upgrade-notifications.sql` instead: it adds likes and replies to the notifications and **keeps every post**.
 
 ## 3. Turn on Discord sign-in
 

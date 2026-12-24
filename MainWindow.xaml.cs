@@ -7,6 +7,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
+using Laggy.Community;
 
 namespace Laggy;
 
@@ -74,6 +75,8 @@ public partial class MainWindow : Window
         Add(section, "This PC", "This PC", () => new DashboardPage(this));
         Add(section, "Customization", "Customization", () => new CustomizationPage());
         Add(section, "Backup & Restore", "Backup", () => new RestorePage());
+        section = Add("Match History", Ph.History, at: 1);
+        Add(section, MatchHistoryPage.NavTitle, "Matches", () => new MatchHistoryPage(this));
 
         if (TweakEngine.ReadOnly)
         {
@@ -86,7 +89,17 @@ public partial class MainWindow : Window
 
         Hub.Banner += ShowBanner;
         Hub.Changed += UpdateBell;
+        Notices.Changed += UpdateBell;
+        _panel = new NotificationPanel(this);
+        Grid.SetColumnSpan(_panel, 2);
+        Grid.SetRowSpan(_panel, 2);
+        Panel.SetZIndex(_panel, 50);
+        ((Panel)Results.Parent).Children.Add(_panel);
         UpdateBell();
+        // New likes and replies: looked for now and then while the window is on screen, never while a game runs.
+        _news.Tick += (_, _) => CheckNews();
+        Activated += (_, _) => CheckNews();
+        _news.Start();
         SourceInitialized += (_, _) => HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(Hook);
         StateChanged += (_, _) =>
         {
@@ -95,33 +108,55 @@ public partial class MainWindow : Window
             Root.BorderThickness = new Thickness(max ? 0 : 1);
             MaxIcon.Icon = max ? Ph.Restore : Ph.Square;
             MaxBtn.ToolTip = max ? "Restore" : "Maximise";
+            Trim();
         };
         SizeChanged += (_, _) => Arrange();
+        ((FrameworkElement)Root.Child).SizeChanged += (_, _) => Trim();
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || !_panel.IsOpen) return;
+            _panel.Close();
+            e.Handled = true;
+        };
         PreviewMouseDown += (_, e) =>
         {
             if (Results.Visibility == Visibility.Visible && !Results.IsMouseOver && !NavSearch.IsMouseOver) Results.Visibility = Visibility.Collapsed;
+            if (_panel.IsOpen && !_panel.IsMouseOver && !Bell.IsMouseOver) _panel.Close();
         };
+        ContentRendered += (_, _) => StartClock.Mark("window");
         Loaded += async (_, _) =>
         {
+            Library.WaitForFirst(TimeSpan.FromMilliseconds(500)); // so the first picture already has the games
             Navigate(0);
             await Hub.RefreshAsync();
-            await CommunityPage.CheckAtStartup(this);
+            await CommunityPage.CheckAtStartup();
         };
         Closed += (_, _) =>
         {
             Hub.Banner -= ShowBanner;
             Hub.Changed -= UpdateBell;
+            Notices.Changed -= UpdateBell;
+            _news.Stop();
         };
     }
 
-    private Section Add(string name, Geometry icon)
+    private readonly NotificationPanel _panel;
+    private readonly System.Windows.Threading.DispatcherTimer _news = new() { Interval = TimeSpan.FromMinutes(3) };
+
+    private void CheckNews()
+    {
+        if (IsVisible && WindowState != WindowState.Minimized && !Booster.Playing) _ = Notices.CheckAsync(TimeSpan.FromMinutes(2.5));
+    }
+
+    /// <param name="at">Where its icon goes in the rail; at the end when left out.</param>
+    private Section Add(string name, Geometry icon, int at = -1)
     {
         var section = new Section(name, icon);
         var content = new Grid { Children = { Ph.Icon(icon, 27), section.Dot } };
         section.Button = new RadioButton { Content = content, Style = Ui.S("Rail"), GroupName = "nav", ToolTip = name };
         AutomationProperties.SetName(section.Button, name);
         section.Button.Click += (_, _) => Navigate(section.Last >= 0 ? section.Last : section.Pages[0]);
-        Nav.Children.Add(section.Button);
+        Nav.Children.Insert(at < 0 ? Nav.Children.Count : at, section.Button);
         _sections.Add(section);
         return section;
     }
@@ -140,16 +175,29 @@ public partial class MainWindow : Window
         foreach (var s in _sections) s.Dot.Visibility = s.Pages.Any(p => _badges.Contains(_nav[p].Title)) ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /// <summary>The bell says when changes wait for a restart, and opens This PC, where the restart button is.</summary>
+    /// <summary>The bell counts new likes, comments and replies, plus one when changes wait for a restart.</summary>
     private void UpdateBell()
     {
-        int n = Hub.PendingRestart.Count;
+        int news = Notices.Unread, n = news + (Hub.PendingRestart.Count > 0 ? 1 : 0);
         BellDot.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
-        Bell.ToolTip = n == 0 ? "No change is waiting for a restart" : n == 1 ? "1 change is waiting for a restart" : $"{n} changes are waiting for a restart";
+        BellCount.Text = n > 9 ? "9+" : n.ToString();
+        Bell.ToolTip = n == 0 ? "Notifications" : n == 1 ? "1 new notification" : $"{n} new notifications";
         AutomationProperties.SetName(Bell, (string)Bell.ToolTip);
+        SetBadge(CommunityPage.NavTitle, news > 0);
     }
 
-    private void Bell_Click(object sender, RoutedEventArgs e) => NavigateTo("This PC");
+    private void Bell_Click(object sender, RoutedEventArgs e)
+    {
+        if (_panel.IsOpen) _panel.Close();
+        else _panel.Open();
+    }
+
+    /// <summary>Self-test: opens the panel for a screenshot.</summary>
+    public void PreviewNotifications(bool open)
+    {
+        if (open) _panel.Open();
+        else _panel.Close();
+    }
 
     // ---------------------------------------------------------------- maximise to the work area
 
@@ -178,6 +226,14 @@ public partial class MainWindow : Window
     /// <summary>The space right of the page. Pages that scroll themselves put it inside their own scroller.</summary>
     public const double Edge = 32;
 
+    /// <summary>Cuts everything in the window to its round corners: a border rounds only itself, not what a page draws there.</summary>
+    private void Trim()
+    {
+        double r = Math.Max(0, Root.CornerRadius.TopLeft - Root.BorderThickness.Left);
+        var size = Root.Child.RenderSize;
+        Root.Child.Clip = r == 0 ? null : new RectangleGeometry(new Rect(size), r, r);
+    }
+
     private void Arrange()
     {
         if (ActualWidth < 1) return;
@@ -188,6 +244,7 @@ public partial class MainWindow : Window
         RailScale.ScaleX = RailScale.ScaleY = scale;
         Rail.Height = Math.Max(0, (ActualHeight - 2) / scale);
         double edge = narrow ? 22 : Edge;
+        if (_panel.IsOpen) Dispatcher.BeginInvoke(_panel.Place, System.Windows.Threading.DispatcherPriority.Loaded); // once the bell has moved
         TopBar.Margin = new Thickness(0, narrow ? 22 : 34, edge, 0);
         TopRow.Height = new GridLength(narrow ? 92 : 118);
         Header.Margin = new Thickness(0, 6, edge, narrow ? 18 : 24);
@@ -252,6 +309,7 @@ public partial class MainWindow : Window
     private async void CommunityUserChanged()
     {
         var api = Laggy.Community.CommunityClient.Shared;
+        if (!api.SignedIn && Notices.Checked && !App.SelfTest) Notices.Clear();
         try
         {
             var url = Kit.PictureUrl(api.User?.AvatarUrl, 64);
@@ -446,6 +504,17 @@ public partial class MainWindow : Window
         if (SystemParameters.ClientAreaAnimation && !App.SelfTest)
             Body.BeginAnimation(OpacityProperty, new DoubleAnimation(0.35, 1, TimeSpan.FromMilliseconds(180)));
         page.Shown();
+    }
+
+    /// <summary>Builds Home and lays it out without showing the window, so showing it later is quick.</summary>
+    public void Prepare()
+    {
+        new WindowInteropHelper(this).EnsureHandle();
+        Navigate(0);
+        if (Content is not UIElement content) return;
+        var size = new Size(Width, Height);
+        content.Measure(size);
+        content.Arrange(new Rect(size));
     }
 
     private void ShowBanner(string? text)

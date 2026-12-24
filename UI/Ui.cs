@@ -53,6 +53,11 @@ internal static class Ui
         Margin = new Thickness(10, first ? 0 : 32, 0, 12),
     };
 
+    private static readonly object RowTag = new();
+    /// <summary>An 18 px icon and the space after it.</summary>
+    private const double IconRoom = 36;
+    private static bool HasIcon(Grid row) => row.Children.Cast<UIElement>().Any(c => Grid.GetColumn(c) == 0);
+
     /// <summary>Rows on one rounded surface, separated by hairlines.</summary>
     public static Border Group(IEnumerable<UIElement> rows)
     {
@@ -63,6 +68,10 @@ internal static class Ui
                 b.BorderThickness = new Thickness(0, 1, 0, 0);
             stack.Children.Add(row);
         }
+        // Texts start on one line: when some rows have an icon, the ones without keep its place free.
+        var grids = stack.Children.OfType<Border>().Select(b => b.Child).OfType<Grid>().Where(g => ReferenceEquals(g.Tag, RowTag)).ToList();
+        if (grids.Any(HasIcon))
+            foreach (var g in grids) g.ColumnDefinitions[0].MinWidth = IconRoom;
         return new Surface
         {
             Child = stack,
@@ -86,17 +95,18 @@ internal static class Ui
 
     public static Border Row(UIElement content, UIElement? right = null, string? glyph = null)
     {
-        var grid = new Grid();
+        var grid = new Grid { Tag = RowTag };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        if (glyph != null)
+        if (!string.IsNullOrEmpty(glyph))
         {
             var icon = Icon(glyph, 18, Theme.Fg);
             icon.Margin = new Thickness(0, 0, 18, 0);
             grid.Children.Add(icon);
         }
         Grid.SetColumn(content, 1);
+        if (content is TextBlock line) line.VerticalAlignment = VerticalAlignment.Center;
         grid.Children.Add(content);
         if (right != null)
         {

@@ -141,7 +141,7 @@ internal static class Installer
             progress.Report((0.05, undoChanges ? "Putting back Laggy's changes to Windows" : "Ending Game Mode"));
             if (Run(exe, undoChanges ? "--undo-all" : "--undo-guard", 180_000).Code != 0)
                 throw new InvalidOperationException("Laggy couldn't put back every change it made to Windows, so nothing was removed. "
-                    + $"Open Laggy, go to Backup & Restore and choose Undo everything, then try again, or untick \"Put back every change\" to keep them. Details are in {Path.Combine(DataFolder, "log.txt")}.");
+                    + $"Open Laggy, go to Backup & Restore and choose Undo everything, then try again, or go back and turn off \"Put back every change\" to keep them. Details are in {Path.Combine(DataFolder, "log.txt")}.");
         }
         progress.Report((0.2, "Removing the start-with-Windows task"));
         Run("schtasks.exe", $"/Delete /TN \"{AppName}\" /F");

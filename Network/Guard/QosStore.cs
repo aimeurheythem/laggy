@@ -66,13 +66,34 @@ public sealed partial class PowerShellQosStore : IQosStore
         var list = policies.Where(p => p.Name.StartsWith("Laggy_", StringComparison.Ordinal)).ToList();
         if (list.Count == 0) return true;
         if (TweakEngine.ReadOnly) return false;
-        var script = new StringBuilder();
-        foreach (var (name, store) in list)
-            script.Append($"Remove-NetQosPolicy -Name '{Safe(name)}' -PolicyStore {(store == Saved ? Saved : Temporary)} -Confirm:$false -ErrorAction SilentlyContinue\n");
-        var (code, output) = await RunAsync(script.ToString());
-        foreach (var (name, store) in list) Log.Write(code == 0 ? $"QoS policy removed: {name} ({store})" : $"QoS policy removal failed: {name} ({store}): {Shell.FirstLine(output)}");
-        return code == 0;
+        bool all = true;
+        foreach (var script in RemovalScripts(list))
+        {
+            var (code, output) = await RunAsync(script);
+            if (code == 0) continue;
+            all = false;
+            Log.Write("QoS policy removal failed: " + Shell.FirstLine(output));
+        }
+        if (all) Log.Write($"QoS policies removed: {string.Join(", ", list.Select(p => p.Name).Distinct().Take(8))}{(list.Count > 8 ? $" ({list.Count} in all)" : "")}");
+        return all;
     }
+
+    /// <summary>
+    /// The commands that remove these policies, each policy once and in parts: Windows takes at most 32,767 characters
+    /// for a program's command line, and one that is longer fails as a whole. A policy that is already gone (temporary
+    /// ones go when Windows restarts) counts as removed; only one that is still there afterwards is a failure.
+    /// </summary>
+    internal static List<string> RemovalScripts(IEnumerable<(string Name, string Store)> policies) =>
+        policies.Select(p => $"'{Safe(p.Name)}|{(p.Store == Saved ? Saved : Temporary)}'").Distinct().Chunk(100).Select(part => $$"""
+            $left = @()
+            foreach ($p in {{string.Join(',', part)}}) {
+              $n, $s = $p.Split('|')
+              Remove-NetQosPolicy -Name $n -PolicyStore $s -Confirm:$false -ErrorAction SilentlyContinue
+              if (Get-NetQosPolicy -Name $n -PolicyStore $s -ErrorAction SilentlyContinue) { $left += $n }
+            }
+            if ($left) { 'Still there: ' + ($left -join ', '); exit 1 }
+            exit 0
+            """).ToList();
 
     public async Task<List<(string Name, string Store)>> ListAsync(string prefix = Edition.Prefix)
     {

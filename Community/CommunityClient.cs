@@ -13,8 +13,8 @@ namespace Laggy.Community;
 /// <summary>
 /// Talks to the community's Supabase project: Discord sign-in (OAuth with PKCE through the user's own browser) and
 /// the database functions in supabase-setup.sql. Only the sign-in's refresh token is kept on disk, encrypted with
-/// Windows DPAPI for the current Windows user. Nothing runs in the background: every call starts from a click or
-/// from opening the Community page (plus one replies check at startup, skipped while a game runs).
+/// Windows DPAPI for the current Windows user. Every call starts from a click or from opening the Community page,
+/// except the small notifications check (<see cref="Notices"/>), which never runs while a game does.
 /// </summary>
 internal sealed class CommunityClient
 {
@@ -110,8 +110,12 @@ internal sealed class CommunityClient
     public Task MarkSolution(long post, long? comment) => Rpc<JsonElement?>("mark_solution", new { p_post = post, p_comment = comment });
     public Task Report(string kind, long id, string reason) => Rpc<JsonElement?>("report", new { p_kind = kind, p_id = id, p_reason = reason });
 
-    public async Task<List<Notice>> Notifications(DateTimeOffset? since) =>
-        await Rpc<List<Notice>>("notifications", new { p_since = since }) ?? [];
+    /// <summary>What others did with the user's posts and comments, newest first. A database without the newer function only knows comments on their posts.</summary>
+    public async Task<(List<Notice> Items, bool Old)> Activity()
+    {
+        try { return (await Rpc<List<Notice>>("activity", new { p_limit = 40 }) ?? [], false); }
+        catch (MissingFunctionException) { return (await Rpc<List<Notice>>("notifications", new { p_since = DateTimeOffset.UtcNow.AddDays(-30) }) ?? [], true); }
+    }
 
     public async Task<List<QueueItem>> Queue() => await Rpc<List<QueueItem>>("admin_queue", new { }) ?? [];
     public Task SetHidden(string kind, long id, bool hidden) => Rpc<JsonElement?>("admin_set_hidden", new { p_kind = kind, p_id = id, p_hidden = hidden });
@@ -193,6 +197,27 @@ internal sealed class CommunityClient
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return null; }
     }
 
+    /// <summary>Downloads a post's video into a file, reporting how far it is (0 to 1).</summary>
+    public async Task Download(string url, string file, long maxBytes, IProgress<double>? progress, CancellationToken cancel)
+    {
+        using var response = await _upload.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancel);
+        response.EnsureSuccessStatusCode();
+        long total = response.Content.Headers.ContentLength ?? 0, done = 0;
+        if (total > maxBytes) throw new IOException("The video is larger than the community allows.");
+        await using var from = await response.Content.ReadAsStreamAsync(cancel);
+        await using var to = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None);
+        var buffer = new byte[81920];
+        int read;
+        while ((read = await from.ReadAsync(buffer, cancel)) > 0)
+        {
+            done += read;
+            if (done > maxBytes) throw new IOException("The video is larger than the community allows.");
+            await to.WriteAsync(buffer.AsMemory(0, read), cancel);
+            if (total > 0) progress?.Report((double)done / total);
+        }
+        if (total > 0 && done != total) throw new IOException("The download stopped early.");
+    }
+
     /// <summary>Reads who is signed in (name, picture, moderator, banned). Signs out locally when the saved sign-in no longer works.</summary>
     public async Task<CommunityUser?> RefreshUser()
     {
@@ -236,6 +261,7 @@ internal sealed class CommunityClient
                 _access = null;
                 continue;
             }
+            if (status == HttpStatusCode.NotFound && body.Contains("PGRST202", StringComparison.Ordinal)) throw new MissingFunctionException(ServerMessage(body, status));
             if ((int)status >= 400) throw new CommunityException(ServerMessage(body, status));
             if (string.IsNullOrWhiteSpace(body)) return default;
             try { return JsonSerializer.Deserialize<T>(body, Json); }

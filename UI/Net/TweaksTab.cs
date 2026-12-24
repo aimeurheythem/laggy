@@ -228,12 +228,14 @@ internal sealed class TweaksTab : NetTab
         measure.ToolTip = "Pings for about 5 seconds, makes the change, pings again, and compares.";
 
         var right = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right };
-        right.Children.Add(Ui.Line(ImpactTag(def.Impact), Ui.LabeledSwitch(toggle)));
+        var state = Ui.Line(ImpactTag(def.Impact), Ui.LabeledSwitch(toggle));
+        state.HorizontalAlignment = HorizontalAlignment.Right;
+        right.Children.Add(state);
         var m = Ui.Line(measure);
         m.HorizontalAlignment = HorizontalAlignment.Right;
         m.Margin = new Thickness(0, 8, 0, 0);
         right.Children.Add(m);
-        return Ui.Row(text, right, null);
+        return Ui.Row(text, right, "\uE713");
     }
 
     private static Border ImpactTag(NetImpact i)

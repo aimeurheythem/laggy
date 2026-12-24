@@ -12,88 +12,6 @@ namespace Laggy;
 
 using Side = System.Windows.Controls.Dock;
 
-/// <summary>
-/// The shape of every card: very round corners and a soft notch in the middle of the top edge, filled with a gradient.
-/// Art goes behind the content and is cut to the same shape.
-/// </summary>
-internal class NotchCard : Grid
-{
-    private readonly System.Windows.Shapes.Path _shadow = new() { IsHitTestVisible = false }, _shape = new();
-    private readonly Grid _art = new() { IsHitTestVisible = false };
-    private readonly double _radius, _notch, _depth;
-    /// <summary>What sits on the card.</summary>
-    public Grid Body { get; } = new();
-
-    public NotchCard(double radius, double notchWidth, double notchDepth, Brush fill, bool shadow = false)
-    {
-        (_radius, _notch, _depth) = (radius, notchWidth / 2, notchDepth);
-        _shape.Fill = fill;
-        if (shadow)
-        {
-            _shadow.Fill = Theme.Bg;
-            _shadow.Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 9, Direction = 270, Opacity = 0.34, Color = Color.FromRgb(0x18, 0x10, 0x20) };
-            Children.Add(_shadow);
-        }
-        Children.Add(_shape);
-        Children.Add(_art);
-        Children.Add(Body);
-        SizeChanged += (_, e) => _shape.Data = _art.Clip = _shadow.Data = Outline(e.NewSize.Width, e.NewSize.Height, _radius, _notch, _depth);
-    }
-
-    /// <summary>Two colours from top to bottom, plain above the first stop and below the second.</summary>
-    public static LinearGradientBrush Fade(SolidColorBrush top, SolidColorBrush bottom, double from, double to)
-    {
-        var b = new LinearGradientBrush(new GradientStopCollection { new(top.Color, from), new(bottom.Color, to) }, new Point(0, 0), new Point(0, 1));
-        b.Freeze();
-        return b;
-    }
-
-    /// <summary>Puts a picture on the card that fades out at its top and bottom.</summary>
-    /// <param name="top">Where the picture starts and ends, as fractions of the card's height.</param>
-    /// <param name="fade">Four stops: clear, solid, solid, clear, as fractions of the picture's height.</param>
-    public Rectangle Art(Brush picture, double top, double bottom, params double[] fade)
-    {
-        var mask = new LinearGradientBrush(new GradientStopCollection
-        {
-            new(Colors.Transparent, fade[0]), new(Colors.Black, fade[1]), new(Colors.Black, fade[2]), new(Colors.Transparent, fade[3]),
-        }, new Point(0, 0), new Point(0, 1));
-        mask.Freeze();
-        var art = new Rectangle { Fill = picture, OpacityMask = mask };
-        RenderOptions.SetBitmapScalingMode(art, BitmapScalingMode.HighQuality);
-        _art.RowDefinitions.Clear();
-        foreach (var part in new[] { top, bottom - top, 1 - bottom }) _art.RowDefinitions.Add(new RowDefinition { Height = new GridLength(Math.Max(0, part), GridUnitType.Star) });
-        SetRow(art, 1);
-        _art.Children.Add(art);
-        return art;
-    }
-
-    /// <summary>The card's outline. Without a notch depth it is a rounded box with the same soft corners.</summary>
-    internal static Geometry Outline(double w, double h, double r, double notch, double depth)
-    {
-        double k = r * 0.26, m = w / 2; // k: how close the corner's curve comes to the corner itself
-        var g = new StreamGeometry();
-        using (var c = g.Open())
-        {
-            c.BeginFigure(new Point(0, r), true, true);
-            c.BezierTo(new Point(0, k), new Point(k, 0), new Point(r, 0), true, true);
-            if (depth > 0)
-            {
-                c.LineTo(new Point(m - notch, 0), true, true);
-                c.BezierTo(new Point(m - notch * 0.54, 0), new Point(m - notch * 0.49, depth), new Point(m, depth), true, true);
-                c.BezierTo(new Point(m + notch * 0.49, depth), new Point(m + notch * 0.54, 0), new Point(m + notch, 0), true, true);
-            }
-            c.LineTo(new Point(w - r, 0), true, true);
-            c.BezierTo(new Point(w - k, 0), new Point(w, k), new Point(w, r), true, true);
-            c.LineTo(new Point(w, h - r), true, true);
-            c.BezierTo(new Point(w, h - k), new Point(w - k, h), new Point(w - r, h), true, true);
-            c.LineTo(new Point(r, h), true, true);
-            c.BezierTo(new Point(k, h), new Point(0, h - k), new Point(0, h - r), true, true);
-        }
-        g.Freeze();
-        return g;
-    }
-}
-
 /// <summary>The small parts the cards share.</summary>
 internal static class CardParts
 {
@@ -181,6 +99,9 @@ internal static class CardParts
 /// <summary>What a game's card says and does right now, the same on the small card and the big one.</summary>
 internal sealed record GameState(string Status, string Action, Geometry Icon, bool Enabled, string Tip)
 {
+    /// <summary>The words on the button: the bolt already says whether the boost is on.</summary>
+    public string Label => Action == "Boost and play" ? "Play" : Action;
+
     public static GameState Of(Game game)
     {
         bool boosted = Library.Boosted(game);
@@ -265,7 +186,7 @@ internal sealed class GameCard : NotchCard
             Height = 36, CornerRadius = new CornerRadius(18), Background = p.Soft, Padding = new Thickness(6, 0, 6, 0), MinWidth = 51, Margin = new Thickness(0, 0, 5, 0),
             ToolTip = GameState.FpsTip(game), Child = new TextBlock { Text = game.Fps is { } f ? $"{f:0} fps" : "No fps", FontSize = 12, FontWeight = FontWeights.Bold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center },
         };
-        var play = CardParts.Pill(state.Action == "Boost and play" ? "Play" : state.Action, state.Icon, 36, 13, 11, p.Pill, p.End, () => _ = Library.PlayAsync(game));
+        var play = CardParts.Pill(state.Label, state.Icon, 36, 13, 11, p.Pill, p.End, () => _ = Library.PlayAsync(game));
         play.ToolTip = state.Tip;
         play.IsEnabled = state.Enabled;
         var pinned = Library.Pinned(game);
@@ -391,7 +312,8 @@ internal static class SessionSwitches
 
 /// <summary>
 /// Home and Game Booster: a column of cards on the left and one tall card on the right, drawn at the size they were
-/// designed (1200 x 812) and scaled to the window. A narrow window puts the tall card under the column.
+/// designed (1200 x 812) and scaled to the window. The tall card keeps its width, the column gets the rest. A narrow
+/// window puts the tall card under the column.
 /// </summary>
 public abstract class StagePage : PageBase
 {
@@ -409,6 +331,8 @@ public abstract class StagePage : PageBase
     /// <summary>The left column's width and height in design units.</summary>
     protected double LeftWidth { get; private set; } = 610;
     protected double StageHeight { get; private set; } = 812;
+    /// <summary>The tall card's width and the space before it, in design units.</summary>
+    private const double TallWidth = 392, Gap = 36;
 
     protected override FrameworkElement Build()
     {
@@ -462,7 +386,7 @@ public abstract class StagePage : PageBase
             s = Math.Clamp(w / 610, 0.72, 1.1);
             width = w / s;
         }
-        double left = one ? width : 610 + (width - 1200) * 0.5, height = one ? 812 : Math.Max(812, Math.Floor((h - top - bottom) / s) - 1);
+        double left = one ? width : width - TallWidth - Gap, height = one ? 812 : Math.Max(812, Math.Floor((h - top - bottom) / s) - 1);
         _scale.ScaleX = _scale.ScaleY = s;
         _stage.Margin = new Thickness(0, top / s, 0, bottom / s);
         _stage.Width = width;
@@ -476,7 +400,7 @@ public abstract class StagePage : PageBase
             Grid.SetColumn(Tall, 0);
             Grid.SetRow(Tall, 1);
             Tall.Margin = new Thickness(0, 40, 0, 0);
-            Tall.Height = 812;
+            Tall.Height = 680;
             Left.Height = double.NaN;
         }
         else
@@ -485,9 +409,11 @@ public abstract class StagePage : PageBase
             _stage.ColumnDefinitions.Add(new ColumnDefinition());
             Grid.SetColumn(Tall, 1);
             Grid.SetRow(Tall, 0);
-            Tall.Margin = new Thickness(55, 0, 0, 0);
+            Tall.Margin = new Thickness(Gap, 0, 0, 0);
             Tall.Height = Left.Height = height;
         }
+        // A bar only when the page is really taller than the window, not for a rounded pixel.
+        _scroll.VerticalScrollBarVisibility = one || top + bottom + height * s > h + 1 ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
         if (Math.Abs(left - LeftWidth) < 0.5 && Math.Abs(height - StageHeight) < 0.5 && !_stale) return;
         (LeftWidth, StageHeight) = (left, height);
         if (_shown) Redraw();
@@ -499,5 +425,5 @@ public abstract class StagePage : PageBase
     /// <summary>The grey panel under the cards.</summary>
     private protected static NotchCard PanelBox(double height = double.NaN) => new(44, 0, 0, Theme.Group) { Height = height };
 
-    private protected static NotchCard TallCard(Game? game) => new(62, 188, 31, game == null ? Theme.Group : NotchCard.Fade(game.Palette.Top, game.Palette.Bottom, 0.3, 0.72));
+    private protected static NotchCard TallCard(Game? game) => new(52, 150, 26, game == null ? Theme.Group : NotchCard.Fade(game.Palette.Top, game.Palette.Bottom, 0.3, 0.72));
 }

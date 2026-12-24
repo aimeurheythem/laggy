@@ -72,20 +72,37 @@ internal sealed class SessionStore
         s.File = name;
     }
 
-    public List<MatchSession> List(int max = 50)
+    /// <summary>Files already read. A saved match never changes, so each one is read once per run.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Written, MatchSession? Session)> Seen = new(StringComparer.OrdinalIgnoreCase);
+
+    public List<MatchSession> List(int max = 50) => Read(max).Sessions;
+
+    /// <summary>Every saved match, newest first, and how many files are too damaged to read.</summary>
+    public (List<MatchSession> Sessions, int Damaged) All() => Read(int.MaxValue);
+
+    private static (List<MatchSession> Sessions, int Damaged) Read(int max)
     {
         var list = new List<MatchSession>();
+        int damaged = 0;
         try
         {
-            foreach (var path in Directory.GetFiles(NetPaths.Sessions, "*.json").OrderByDescending(p => p).Take(max))
-                if (NetJson.Read<MatchSession>(path) is { } s)
-                {
-                    s.File = Path.GetFileName(path);
-                    list.Add(s);
-                }
+            var files = Directory.GetFiles(NetPaths.Sessions, "*.json").OrderByDescending(p => p).Take(max).ToList();
+            foreach (var session in files.AsParallel().AsOrdered().WithDegreeOfParallelism(4).Select(One))
+                if (session != null) list.Add(session);
+                else damaged++;
         }
-        catch (IOException) { }
-        return list;
+        catch (Exception ex) when (ex is IOException or AggregateException) { }
+        return (list, damaged);
+
+        static MatchSession? One(string path)
+        {
+            var written = File.GetLastWriteTimeUtc(path);
+            if (Seen.TryGetValue(path, out var known) && known.Written == written) return known.Session;
+            var s = NetJson.Read<MatchSession>(path);
+            if (s != null) s.File = Path.GetFileName(path);
+            Seen[path] = (written, s);
+            return s;
+        }
     }
 }
 

@@ -338,3 +338,32 @@ Measured at evening peak: raw path to the Madrid eFootball servers ~50 ms / 5-7 
 - **Flags** are flag-icons artwork (MIT). A first set was cut from one sheet and 237 of 257 had the wrong name, so each one is now rendered by name and `LibraryTests` checks the colours.
 - **Pages in design units:** Home and Game Booster are laid out at 1200 x 812 and scaled to the window (`StagePage`). Under 1000 units they become one column.
 - **Self-test in parts:** `--selftest <out> [pages] [Network tabs]`, so parts can run side by side.
+
+## Notifications, match history and playback (2.1.0, 2026-12-24)
+
+- **Notifications** sit behind the bell on every page: likes, comments, "@Name" replies and later comments on a post you commented on, plus changes waiting for a restart. The list is read at startup, when Community opens and every 3 minutes while the window is on screen, never while a game runs. The database needs `Community/upgrade-notifications.sql` once; without it only comments on your own posts show, as before.
+- **Match History** is its own page and shows every saved session file, not the last 200. Files are read once per run. Damaged files are counted on the page, not hidden.
+- **Community videos** are downloaded, then played (`VideoCache`, 300 MB at most): WPF's player refuses https links.
+- **`win.mediatasks`** puts back the MMCSS task entries that some stripped Windows editions (ReviOS on the owner's PC) lack. Without "Playback", no app that uses Windows' own player works (error 1550). The values are Microsoft's. Only missing entries are added, and undo removes only those.
+- **Memory cache:** the limit now means the size of the cache, not free memory, because that is how the owner read it. It is emptied at most once a minute. **Smart boost** acts above 75% (90% was almost never reached) and after a game closes.
+- **Tall card** on Home and Game Booster keeps a fixed width (392 units); the column beside it gets the rest.
+- **Network Optimizer** has no "Advanced tools" switch any more: the tools are always under Boost.
+
+## Opening quickly (2.1.0, 2026-12-24)
+
+- **Window first.** A normal start shows the window before the tray icon, Guard, live monitor and the other helpers start. The games are read while the window is built, several files at a time, and the first picture waits up to half a second for them.
+- **From the tray:** when Laggy starts with Windows, the window is built 15 seconds later (not while a game runs), so opening it only has to show it. A second start wakes the running copy before WPF loads (`Program.cs`). Nothing is drawn again when nothing changed.
+- **Freeing memory skips Laggy itself.** It used to push Laggy's own window out of memory.
+- **The installer build is compiled ahead** (ReadyToRun). On its own it made no measurable difference on the owner's PC, where the files were already in memory.
+- **Measured** on the owner's PC with a copy of the real data, not administrator, three runs each in turns: games on screen after 1.34-1.50 s before, 0.93-1.00 s after. Opened from the tray for the first time (one run each): 1.7 s before, 0.13 s after. `--starttest` measures a start and closes; every start writes a "Start:" line to the log.
+- **Leftover Guard policies:** 906 journal entries (9 different ones) made a PowerShell command longer than Windows allows, so the clean-up failed at every start. Each policy is now removed once, in parts, and one that is already gone counts as removed.
+
+## The setup window (2.1.0, 2026-12-24)
+
+- **Same look as the app**, asked for by the owner: install, update and remove share one window with the plum surface, a notched card and Outfit. It replaces the Windows 11 dialog look (Mica, light mode, the Windows accent colour).
+- `Theme.cs`, `Ph.cs` and `NotchCard.cs` are compiled into both programs, so the two can't drift apart. Keep those three free of anything else from the app.
+- **The gauge is the progress meter:** its needle follows the real progress of the job and stays where a failed job stopped. The steps listed are the ones `Installer` reports.
+- A failed job now has **Back**, so "Put back every change" can be turned off without starting again.
+- `-p:SetupPreview=true` builds a setup program that only saves a picture of every page (`LaggySetup.exe <folder>`). `build-installer.ps1` never sets it.
+- **Round corners (2.1.1):** the window cuts everything inside it to its rounded shape (`MainWindow.Trim`), because Community's own background covered the bottom right corner. The self-test fails when any page draws in a corner.
+- **Notification menu (2.1.2):** it opens beside the bell and points at it (`NotificationPanel.Place`), and follows the bell when the window changes size. Before, it sat at the bottom of the page, level with the profile picture.
