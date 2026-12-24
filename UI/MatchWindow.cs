@@ -66,19 +66,19 @@ internal sealed class MatchWindow : Window
         Foreground = Theme.Fg;
         FontFamily = Theme.Font;
         Icon = (Application.Current?.MainWindow ?? Application.Current?.Windows.OfType<Window>().FirstOrDefault())?.Icon;
-        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
 
         var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
         head.Children.Add(_dot);
         head.Children.Add(_status);
 
-        var graphBox = new Border { Background = Theme.Layer, CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 14, 0, 0), Child = Ui.Stack(_graph, _graphNote) };
+        var graphBox = new Border { Background = Theme.Layer, CornerRadius = new CornerRadius(20), Padding = new Thickness(16, 14, 16, 14), Margin = new Thickness(0, 14, 0, 0), Child = Ui.Stack(_graph, _graphNote) };
 
         for (int c = 0; c < 3; c++) _stats.ColumnDefinitions.Add(new ColumnDefinition());
         for (int r = 0; r < 2; r++) _stats.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         for (int i = 0; i < _cells.Length; i++)
         {
-            var value = new TextBlock { FontFamily = Theme.Display, FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Theme.Fg, Text = "–" };
+            var value = new TextBlock { FontFamily = Theme.Display, FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Theme.Fg, Text = "" };
             var label = new TextBlock { FontSize = 11.5, Foreground = Theme.Dim, TextTrimming = TextTrimming.CharacterEllipsis };
             var cell = Ui.Stack(value, label);
             cell.Margin = new Thickness(0, 0, 8, i < 3 ? 12 : 0);
@@ -99,7 +99,7 @@ internal sealed class MatchWindow : Window
 
         Content = new Border
         {
-            Padding = new Thickness(20, 16, 20, 18),
+            Padding = new Thickness(26, 20, 26, 24),
             Child = Ui.Stack(head, _path, _place, _address, graphBox, _stats, packetsBox, buttons),
         };
 

@@ -48,7 +48,7 @@ internal sealed class UninstallWindow : Window
         FontFamily = Theme.Font;
         Foreground = Theme.Fg;
         Title = "Uninstall " + Label;
-        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
 
         _restore = Ui.Switch(true, _ => { });
         _quiet = Ui.Switch(false, _ => { });
@@ -57,10 +57,10 @@ internal sealed class UninstallWindow : Window
         _recycle = Ui.Switch(true, _ => { });
 
         // Title bar
-        var close = new Button { Content = "", Style = Ui.S("Caption"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
+        var close = new Button { Content = Ph.Icon(Ph.Close, 15), ToolTip = "Close", Style = Ui.S("Caption"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 6, 20, 0) };
         close.Click += (_, _) => Close();
-        var titleBar = new Grid { Height = 40 };
-        titleBar.Children.Add(new TextBlock { Text = Title, FontSize = 12, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        var titleBar = new Grid { Height = 64 };
+        titleBar.Children.Add(new TextBlock { Text = Title, FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(32, 6, 0, 0), VerticalAlignment = VerticalAlignment.Center });
         titleBar.Children.Add(close);
         titleBar.MouseLeftButtonDown += (_, e) =>
         {
@@ -76,11 +76,7 @@ internal sealed class UninstallWindow : Window
         var stepBar = StepBar();
         var footer = new Border
         {
-            Background = Theme.Bg,
-            BorderBrush = Theme.Stroke,
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            CornerRadius = new CornerRadius(0, 0, 8, 8),
-            Padding = new Thickness(24, 16, 24, 16),
+            Padding = new Thickness(32, 16, 28, 26),
             Child = _footer,
         };
         Grid.SetRow(stepBar, 1);
@@ -94,11 +90,9 @@ internal sealed class UninstallWindow : Window
         Content = new Border
         {
             Background = Theme.Layer,
-            BorderBrush = Theme.Stroke,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(40),
             Margin = new Thickness(20),
-            Effect = new DropShadowEffect { BlurRadius = 32, ShadowDepth = 8, Direction = 270, Opacity = 0.55, Color = Colors.Black },
+            Effect = new DropShadowEffect { BlurRadius = 32, ShadowDepth = 8, Direction = 270, Opacity = 0.55, Color = Color.FromRgb(0x14, 0x0C, 0x1C) },
             Child = layout,
         };
 
@@ -207,7 +201,7 @@ internal sealed class UninstallWindow : Window
     {
         var icon = new Grid { Width = 32, Height = 32, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
         if (a.Icon != null) icon.Children.Add(new Image { Source = a.Icon, Width = 32, Height = 32 });
-        else icon.Children.Add(new Border { CornerRadius = new CornerRadius(6), Background = Theme.Control, Child = new TextBlock { Text = "", FontFamily = Theme.Icons, Foreground = Theme.Sub, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
+        else icon.Children.Add(new Border { CornerRadius = new CornerRadius(16), Background = Theme.Control, Child = new TextBlock { Text = "", FontFamily = Theme.Icons, Foreground = Theme.Sub, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
         return icon;
     }
 
@@ -424,7 +418,7 @@ internal sealed class UninstallWindow : Window
 
         var tag = l.Confidence switch
         {
-            Confidence.Certain => Ui.Tag("Certain", Theme.Good, new SolidColorBrush(Color.FromArgb(0x2A, 0x6C, 0xCB, 0x5F))),
+            Confidence.Certain => Ui.Tag("Certain", Theme.Good, new SolidColorBrush(Color.FromArgb(0x2E, 0x6F, 0xE0, 0xA8))),
             Confidence.Likely => Ui.Tag("Likely", Theme.Accent, Theme.AccentSoft),
             _ => Ui.Tag("Check first", Theme.Caution, Theme.CautionSoft),
         };

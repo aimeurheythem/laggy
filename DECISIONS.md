@@ -327,3 +327,14 @@ What was chosen and why, one or two lines each. Newest decisions are added at th
 
 ## 2026-12-23: Laggy carries its own Cloudflare WARP tunnel (net.warp), hard rule 1 relaxed
 Measured at evening peak: raw path to the Madrid eFootball servers ~50 ms / 5-7 ms jitter; through Cloudflare WARP ~18 ms / <1 ms jitter, 0% loss (same servers, 50 pings each). Only WARP's entry reaches them fast from this line. Owner required the fix to live inside Laggy and be shareable (no separate app), and approved reversing the no-driver/no-VPN rule. Implementation: generate a WireGuard X25519 key (BouncyCastle), register a free WARP account via Cloudflare's client API (wgcf method, no third-party binary), bring the tunnel up/down with the bundled signed wireguard.exe (/installtunnelservice), tunnel named Laggy_WARP. Reversible (Undo removes it), honest (measured), never touches game files/packets. Open caveat: eFootball/Konami VPN policy unverified (ban risk judged low, not zero). Next: port/endpoint optimizer that locks to the fastest Cloudflare entry.
+
+## The gaming look (2026-12-24)
+
+- **Owner's call:** the whole app follows an NFT dashboard picture the owner chose: plum background, notched cards with the art inside, round buttons, an icon rail, one yellow accent. Home and Game Booster were approved as drawings first. The type is Outfit (shipped, SIL Open Font License) and the icons are Phosphor (MIT). It replaces the Windows 11 look and the Windows accent colour.
+- **Home** is games only: the cards, Match history and the chosen game big with its start button. The community has its own page again, and the old Home tiles are on **This PC** (Settings section), so "Home and About" and "Home as a social layout" above no longer apply. Memory Boost, the timer hold and the FPS counter are cards on Game Booster.
+- **Boosted / Normal** at the top sets how every game starts; a card's bolt changes one game. eFootball Boosted is the full Boost and play session. Any other game Boosted frees memory and old temporary files first. Both start through Steam or Explorer, never as administrator.
+- **Real numbers only:** the ping is the match server's own, the FPS is the median of the last recorded match, hours come from the player's Steam files. A game that was never measured says "No fps".
+- **Art** is read from the player's own Steam cache at run time; nothing is downloaded or shipped. Other games get colours from their icon.
+- **Flags** are flag-icons artwork (MIT). A first set was cut from one sheet and 237 of 257 had the wrong name, so each one is now rendered by name and `LibraryTests` checks the colours.
+- **Pages in design units:** Home and Game Booster are laid out at 1200 x 812 and scaled to the window (`StagePage`). Under 1000 units they become one column.
+- **Self-test in parts:** `--selftest <out> [pages] [Network tabs]`, so parts can run side by side.

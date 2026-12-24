@@ -63,7 +63,7 @@ internal static class NetUi
         TextTrimming = TextTrimming.CharacterEllipsis,
     };
 
-    /// <summary>A measurement in Bahnschrift with even-width digits, so columns line up.</summary>
+    /// <summary>A measurement in the app font with even-width digits, so columns line up.</summary>
     public static TextBlock Num(string text, Brush? fg = null, double size = 14)
     {
         var t = new TextBlock

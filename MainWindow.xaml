@@ -3,72 +3,107 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:z="clr-namespace:Laggy"
         Title="Laggy" Icon="/Assets/Laggy.ico"
-        Width="1240" Height="820" MinWidth="520" MinHeight="520"
+        Width="1392" Height="968" MinWidth="560" MinHeight="520"
         WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResize"
-        Background="{x:Static z:Theme.Bg}" Foreground="{x:Static z:Theme.Fg}">
+        AllowsTransparency="True" Background="Transparent" Foreground="{x:Static z:Theme.Fg}">
     <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="48" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+        <WindowChrome CaptionHeight="84" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
     </WindowChrome.WindowChrome>
 
-    <Window.Resources>
-        <!-- Back and menu buttons in the title bar, like the Settings app -->
-        <Style x:Key="TitleBtn" TargetType="Button">
-            <Setter Property="Width" Value="40"/>
-            <Setter Property="Height" Value="36"/>
-            <Setter Property="Foreground" Value="{x:Static z:Theme.Fg}"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Focusable" Value="False"/>
-            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}" CornerRadius="4">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#2D2D2D"/>
-                </Trigger>
-                <Trigger Property="IsEnabled" Value="False">
-                    <Setter Property="Foreground" Value="#5A5A5A"/>
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-    </Window.Resources>
-
-    <Border x:Name="Root" BorderBrush="#3A3A3A" BorderThickness="1">
+    <!-- The window is one rounded shape: a rail of round icons on the left, a strip of pills on top, the page below. -->
+    <Border x:Name="Root" Background="{x:Static z:Theme.Bg}" BorderBrush="#4D4356" BorderThickness="1" CornerRadius="44">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="48"/>
+                <RowDefinition x:Name="TopRow" Height="118"/>
                 <RowDefinition/>
             </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition x:Name="NavColumn" Width="300"/>
+                <ColumnDefinition x:Name="RailColumn" Width="160"/>
                 <ColumnDefinition/>
             </Grid.ColumnDefinitions>
 
-            <!-- Title bar: back, menu (narrow windows only), app name -->
-            <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
-                <Button x:Name="MenuBtn" Style="{StaticResource TitleBtn}" Content="&#xE700;" Click="Menu_Click" ToolTip="Navigation" Visibility="Collapsed"/>
-                <Image Source="{x:Static z:NavIcons.Logo}" Width="20" Height="20" Margin="12,0,0,0" VerticalAlignment="Center"/>
-                <TextBlock Text="Laggy" FontSize="12" Margin="10,0,0,1" VerticalAlignment="Center"/>
-                <!-- Dev build only (Edition.Dev): tells it apart from the installed Laggy running beside it. -->
-                <Border x:Name="DevBadge" Visibility="Collapsed" Background="{x:Static z:Theme.Caution}" CornerRadius="3" Padding="5,1,5,1" Margin="8,0,0,0" VerticalAlignment="Center">
-                    <TextBlock Text="DEV" FontSize="10" FontWeight="Bold" Foreground="{x:Static z:Theme.OnAccent}"/>
+            <!-- Rail -->
+            <Grid x:Name="Rail" Grid.RowSpan="2" Width="84" HorizontalAlignment="Center" VerticalAlignment="Top">
+                <Grid.LayoutTransform>
+                    <ScaleTransform x:Name="RailScale"/>
+                </Grid.LayoutTransform>
+                <StackPanel VerticalAlignment="Top" Margin="0,34,0,0">
+                    <!-- The logo: a gauge with its needle -->
+                    <Canvas Width="60" Height="50" HorizontalAlignment="Center">
+                        <Path Data="M3.34,18 A10,10 0 1 1 20.66,18" Stroke="White" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                            <Path.RenderTransform><MatrixTransform Matrix="2.6,0,0,2.6,-1.2,-1.6"/></Path.RenderTransform>
+                        </Path>
+                        <Path Data="M12,13 L16,9" Stroke="{x:Static z:Theme.Accent}" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                            <Path.RenderTransform><MatrixTransform Matrix="2.6,0,0,2.6,-1.2,-1.6"/></Path.RenderTransform>
+                        </Path>
+                        <Path Data="M12,10.6 A2.4,2.4 0 1 1 11.99,10.6 Z" Fill="{x:Static z:Theme.Accent}">
+                            <Path.RenderTransform><MatrixTransform Matrix="2.6,0,0,2.6,-1.2,-1.6"/></Path.RenderTransform>
+                        </Path>
+                    </Canvas>
+                    <!-- Dev build and read-only runs say so here -->
+                    <Grid Height="49">
+                        <StackPanel VerticalAlignment="Center" Margin="0,2,0,0">
+                            <Border x:Name="DevBadge" Visibility="Collapsed" Background="{x:Static z:Theme.Accent}" CornerRadius="9" Padding="8,1,8,2" HorizontalAlignment="Center">
+                                <TextBlock Text="DEV" FontSize="10.5" FontWeight="Bold" Foreground="{x:Static z:Theme.OnAccent}"/>
+                            </Border>
+                            <TextBlock x:Name="ModeText" FontSize="11" FontWeight="SemiBold" Foreground="{x:Static z:Theme.Caution}" HorizontalAlignment="Center" Margin="0,2,0,0" Visibility="Collapsed"/>
+                        </StackPanel>
+                    </Grid>
+                    <StackPanel x:Name="Nav"/>
+                </StackPanel>
+                <StackPanel VerticalAlignment="Bottom" Margin="0,0,0,38">
+                    <Button x:Name="Bell" Style="{StaticResource GhostRound}" Width="54" Height="54" Foreground="White" Click="Bell_Click" Margin="0,0,0,16">
+                        <Grid Width="54" Height="54">
+                            <z:PhIcon Icon="{x:Static z:Ph.Bell}" Width="29" Height="29"/>
+                            <Ellipse x:Name="BellDot" Width="11" Height="11" Fill="{x:Static z:Theme.Alert}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,9,10,0" Visibility="Collapsed"/>
+                        </Grid>
+                    </Button>
+                    <Button x:Name="Avatar" Style="{StaticResource GhostRound}" Width="54" Height="54" Click="Avatar_Click" AutomationProperties.Name="This PC and your picture">
+                        <Grid Width="54" Height="54">
+                            <Ellipse Fill="{x:Static z:Theme.On}"/>
+                            <z:PhIcon Icon="{x:Static z:Ph.Gamepad}" Width="32" Height="32" Foreground="{x:Static z:Theme.Bg}"/>
+                            <Ellipse x:Name="AvatarPhoto" Visibility="Collapsed"/>
+                        </Grid>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!-- Top strip: the choice for this page on the left; search, Add game and the window buttons on the right -->
+            <Grid x:Name="TopBar" Grid.Column="1" Height="50" VerticalAlignment="Top" Margin="0,34,32,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Border x:Name="StripBox" Background="{x:Static z:Theme.Control}" CornerRadius="25" Padding="3" HorizontalAlignment="Left"
+                        WindowChrome.IsHitTestVisibleInChrome="True" Visibility="Collapsed">
+                    <ScrollViewer x:Name="StripScroller" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Focusable="False"
+                                  PreviewMouseWheel="Strip_Wheel">
+                        <StackPanel x:Name="Strip" Orientation="Horizontal"/>
+                    </ScrollViewer>
                 </Border>
-                <TextBlock x:Name="ModeText" FontSize="12" Foreground="{x:Static z:Theme.Dim}" Margin="10,0,0,1" VerticalAlignment="Center"/>
-            </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
-                        WindowChrome.IsHitTestVisibleInChrome="True">
-                <Button Style="{StaticResource Caption}" Content="&#xE921;" Click="Min_Click" ToolTip="Minimise"/>
-                <Button x:Name="MaxBtn" Style="{StaticResource Caption}" Content="&#xE922;" Click="Max_Click" ToolTip="Maximise"/>
-                <Button Style="{StaticResource CaptionClose}" Content="&#xE8BB;" Click="Close_Click" ToolTip="Close"/>
-            </StackPanel>
+                <StackPanel x:Name="TopRight" Grid.Column="1" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
+                    <TextBox x:Name="NavSearch" Style="{StaticResource Search}" Tag="Search" Height="50" FontSize="16" Margin="20,0,0,0"
+                             AutomationProperties.Name="Search your games and Laggy's pages"
+                             TextChanged="NavSearch_TextChanged" KeyDown="NavSearch_KeyDown"/>
+                    <Button x:Name="AddGame" Style="{StaticResource BtnPrimary}" Height="50" FontSize="16" FontWeight="Bold" Padding="16,0,20,1" Margin="16,0,0,0" Click="AddGame_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <z:PhIcon Icon="{x:Static z:Ph.PlusCircle}" Width="28" Height="28" Margin="0,1,10,0"/>
+                            <TextBlock Text="Add game" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0,0,0">
+                        <Button Style="{StaticResource Caption}" Click="Min_Click" ToolTip="Minimise" AutomationProperties.Name="Minimise">
+                            <z:PhIcon Icon="{x:Static z:Ph.Minus}" Width="15" Height="15"/>
+                        </Button>
+                        <Button x:Name="MaxBtn" Style="{StaticResource Caption}" Click="Max_Click" ToolTip="Maximise" Margin="7,0,7,0" AutomationProperties.Name="Maximise">
+                            <z:PhIcon x:Name="MaxIcon" Icon="{x:Static z:Ph.Square}" Width="14" Height="14"/>
+                        </Button>
+                        <Button Style="{StaticResource CaptionClose}" Click="Close_Click" ToolTip="Close" AutomationProperties.Name="Close">
+                            <z:PhIcon Icon="{x:Static z:Ph.Close}" Width="15" Height="15"/>
+                        </Button>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
 
             <!-- Page -->
             <Grid Grid.Row="1" Grid.Column="1">
@@ -78,24 +113,23 @@
                     <RowDefinition/>
                 </Grid.RowDefinitions>
 
-                <DockPanel x:Name="Header" Margin="40,14,40,22" MaxWidth="1280" HorizontalAlignment="Stretch">
+                <DockPanel x:Name="Header" Margin="0,6,32,24">
                     <WrapPanel x:Name="HeaderActions" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="24,0,0,0"/>
                     <StackPanel>
-                        <TextBlock x:Name="PageTitle" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="28" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock x:Name="PageSub" FontSize="13.5" Foreground="{x:Static z:Theme.Sub}" Margin="0,4,0,0" TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left"/>
+                        <TextBlock x:Name="PageTitle" FontFamily="{x:Static z:Theme.Display}" FontSize="30" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="PageSub" FontSize="14.5" Foreground="{x:Static z:Theme.Sub}" Margin="0,4,0,0" TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left"/>
                     </StackPanel>
                 </DockPanel>
 
                 <!-- Progress bar for long work (restore points, presets, removals) -->
-                <Border x:Name="Banner" Grid.Row="1" Visibility="Collapsed" Margin="40,0,40,18" MaxWidth="1280" CornerRadius="6"
-                        Background="{x:Static z:Theme.Group}" BorderBrush="{x:Static z:Theme.Stroke}" BorderThickness="1" ClipToBounds="True">
+                <Border x:Name="Banner" Grid.Row="1" Visibility="Collapsed" Margin="0,0,32,18" CornerRadius="24" Background="{x:Static z:Theme.Group}">
                     <Grid>
-                        <StackPanel Orientation="Horizontal" Margin="16,12,16,14">
-                            <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" Foreground="{x:Static z:Theme.Accent}" FontSize="15" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="BannerText" FontSize="13.5" Margin="12,0,0,0" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        <StackPanel Orientation="Horizontal" Margin="22,13,22,15">
+                            <z:PhIcon Icon="{x:Static z:Ph.Timer}" Width="20" Height="20" Foreground="{x:Static z:Theme.Accent}"/>
+                            <TextBlock x:Name="BannerText" FontSize="14" Margin="12,0,0,0" TextWrapping="Wrap" VerticalAlignment="Center"/>
                         </StackPanel>
-                        <Canvas x:Name="BarTrack" Height="2" VerticalAlignment="Bottom" ClipToBounds="True">
-                            <Rectangle x:Name="BarRun" Width="160" Height="2" Fill="{x:Static z:Theme.Accent}">
+                        <Canvas x:Name="BarTrack" Height="3" VerticalAlignment="Bottom" ClipToBounds="True" Margin="24,0,24,0">
+                            <Rectangle x:Name="BarRun" Width="160" Height="3" RadiusX="1.5" RadiusY="1.5" Fill="{x:Static z:Theme.Accent}">
                                 <Rectangle.RenderTransform>
                                     <TranslateTransform x:Name="BarShift"/>
                                 </Rectangle.RenderTransform>
@@ -105,71 +139,16 @@
                 </Border>
 
                 <ScrollViewer x:Name="Scroller" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                              Padding="40,0,32,36" Focusable="False">
-                    <ContentControl x:Name="Body" Focusable="False" HorizontalAlignment="Stretch" MaxWidth="1280"/>
+                              Focusable="False">
+                    <ContentControl x:Name="Body" Focusable="False" HorizontalAlignment="Stretch"/>
                 </ScrollViewer>
             </Grid>
 
-            <!-- Dims the page while the navigation pane floats over it on a narrow window -->
-            <Border x:Name="Scrim" Grid.Row="1" Grid.ColumnSpan="2" Background="#66000000" Visibility="Collapsed"
-                    MouseLeftButtonDown="Scrim_Click"/>
-
-            <!-- Navigation pane: PC card, search, pages -->
-            <Border x:Name="NavPane" Grid.Row="1" Background="{x:Static z:Theme.Bg}">
-                <DockPanel>
-                    <Grid x:Name="PcCard" DockPanel.Dock="Top" Margin="20,8,16,16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition/>
-                        </Grid.ColumnDefinitions>
-                        <!-- Account picture: a default person until the user picks their own. Click to change it. -->
-                        <Grid x:Name="Avatar" Width="64" Height="64" Cursor="Hand" Background="Transparent"
-                              ToolTip="Change picture" MouseLeftButtonUp="Avatar_Click">
-                            <Grid.Clip>
-                                <EllipseGeometry Center="32,32" RadiusX="32" RadiusY="32"/>
-                            </Grid.Clip>
-                            <Grid.ContextMenu>
-                                <ContextMenu>
-                                    <MenuItem Header="Change picture" Click="Avatar_Click"/>
-                                    <MenuItem x:Name="RemoveAvatar" Header="Use the default picture" Click="RemoveAvatar_Click"/>
-                                </ContextMenu>
-                            </Grid.ContextMenu>
-                            <Ellipse Fill="#B4B4B4"/>
-                            <Ellipse Width="24" Height="24" Fill="#F2F2F2" VerticalAlignment="Top" Margin="0,12,0,0"/>
-                            <Path Data="M10,64 C10,47 19,40 32,40 C45,40 54,47 54,64 Z" Fill="#F2F2F2"/>
-                            <Ellipse x:Name="AvatarPhoto" Visibility="Collapsed"/>
-                            <Border x:Name="AvatarHover" Background="#99000000" Opacity="0">
-                                <TextBlock Text="&#xE70F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="18" Foreground="White"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <Grid.Triggers>
-                                <EventTrigger RoutedEvent="MouseEnter">
-                                    <BeginStoryboard>
-                                        <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="AvatarHover" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12"/>
-                                        </Storyboard>
-                                    </BeginStoryboard>
-                                </EventTrigger>
-                                <EventTrigger RoutedEvent="MouseLeave">
-                                    <BeginStoryboard>
-                                        <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="AvatarHover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.12"/>
-                                        </Storyboard>
-                                    </BeginStoryboard>
-                                </EventTrigger>
-                            </Grid.Triggers>
-                        </Grid>
-                        <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
-                            <TextBlock x:Name="PcName" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock x:Name="PcText" FontSize="12" Foreground="{x:Static z:Theme.Sub}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" LineHeight="17"/>
-                        </StackPanel>
-                    </Grid>
-                    <TextBox x:Name="NavSearch" DockPanel.Dock="Top" Style="{StaticResource Search}" Tag="Find a page" Margin="16,0,16,10"
-                             TextChanged="NavSearch_TextChanged" KeyDown="NavSearch_KeyDown"/>
-                    <ScrollViewer x:Name="NavScroller" VerticalScrollBarVisibility="Auto" Focusable="False">
-                        <StackPanel x:Name="Nav" Margin="0,4,0,12"/>
-                    </ScrollViewer>
-                </DockPanel>
+            <!-- What the search found: games and pages -->
+            <Border x:Name="Results" Grid.Column="1" Grid.RowSpan="2" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Width="362" Background="{x:Static z:Theme.Control}" BorderBrush="#645D6F" BorderThickness="1" CornerRadius="26" Padding="8"
+                    WindowChrome.IsHitTestVisibleInChrome="True">
+                <StackPanel x:Name="ResultList"/>
             </Border>
         </Grid>
     </Border>

@@ -38,7 +38,9 @@ public partial class App : Application
         {
             SelfTest = true;
             TweakEngine.ReadOnly = true;
-            _ = RunSelfTest(st + 1 < e.Args.Length ? e.Args[st + 1] : Path.Combine(Path.GetTempPath(), "laggy-selftest.txt"));
+            // Optional arguments: which pages, like 0-3, and which tabs of the Network page, like 1-4. Parts can run side by side, each with its own result file and LAGGY_DATA_DIR.
+            (int From, int To) Part(int at) => at < e.Args.Length && e.Args[at].Split('-') is [var a, var b] && int.TryParse(a, out int from) && int.TryParse(b, out int to) ? (from, to) : (0, int.MaxValue);
+            _ = RunSelfTest(st + 1 < e.Args.Length ? e.Args[st + 1] : Path.Combine(Path.GetTempPath(), "laggy-selftest.txt"), Part(st + 2), Part(st + 3));
             return;
         }
 
@@ -115,6 +117,8 @@ public partial class App : Application
         Net.NetServices.Guard.Notify += Tray.Notify;
         _ = Task.Run(Net.NetServices.Guard.StartAsync); // leftover check runs PowerShell: keep it off the UI thread
         Net.NetServices.Live.MatchEnded += id => Dispatcher.InvokeAsync(() => ServerLockSync.AfterMatch(id));
+        // Home shows the match that just ended. With the window in the tray, ShowMain reads it instead.
+        Net.NetServices.Live.MatchEnded += _ => Dispatcher.InvokeAsync(() => { if (_main?.IsVisible == true) Library.Reload(); });
         Net.NetServices.Live.Apply();
         GameLaunch.Resume();
         ServerLockSync.RefreshStale(Dispatcher);
@@ -128,7 +132,7 @@ public partial class App : Application
             {
                 if (GameScanner.AddNew(t.Result).Count == 0) return;
                 Booster.Apply();
-                GamesPage.Current?.Refresh();
+                Library.Reload();
             }
             catch (Exception ex) { Log.Write("Game scan: " + ex.Message); }
         }, TaskScheduler.FromCurrentSynchronizationContext());
@@ -143,6 +147,7 @@ public partial class App : Application
             _main.Closing += Main_Closing;
             MainWindow = _main;
         }
+        else if (!_main.IsVisible) Library.Reload(); // back from the tray: matches may have ended since
         _main.Show();
         if (_main.WindowState == WindowState.Minimized) _main.WindowState = WindowState.Normal;
         _main.Activate();
@@ -255,8 +260,8 @@ public partial class App : Application
         Shutdown();
     }
 
-    /// <summary>Read-only check run by the build: reads every tweak's state and opens every page.</summary>
-    private async Task RunSelfTest(string outFile)
+    /// <summary>Read-only check run by the build: reads every tweak's state and opens every page, or only the given ones.</summary>
+    private async Task RunSelfTest(string outFile, (int From, int To) pages, (int From, int To) tabs)
     {
         var sb = new StringBuilder();
         try
@@ -274,12 +279,31 @@ public partial class App : Application
             await Task.Delay(2500);
             var shots = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outFile)) ?? ".", "shots");
             Directory.CreateDirectory(shots);
-            for (int i = 0; i < w.PageCount; i++)
+            for (int i = pages.From; i < w.PageCount && i <= pages.To; i++)
             {
                 w.Navigate(i);
-                await Task.Delay(w.CurrentTitle.StartsWith("Uninstall") ? 9000 : w.CurrentTitle is "Cleanup" or "Startup Apps" or "Processes" or "Home" or "About" ? 6000 : 1500);
+                await Task.Delay(w.CurrentTitle.StartsWith("Uninstall") ? 9000 : w.CurrentTitle is "Cleanup" or "Startup Apps" or "Processes" or "Home" or "This PC" ? 6000 : 1500);
                 sb.AppendLine($"page {i}: {w.CurrentTitle}");
                 Snapshot(w, Path.Combine(shots, $"{i:00}.png"));
+                if (w.CurrentTitle is "Home" or "Game Booster")
+                {
+                    // Every game big once, then the page's own buttons that only look: the arrows and the settings popup.
+                    var chosen = Library.Selected;
+                    foreach (var (game, n) in Library.Games.Select((g, n) => (g, n)))
+                    {
+                        Library.Select(game);
+                        await Task.Delay(700);
+                        if (n is 1 or 5 or 7) Snapshot(w, Path.Combine(shots, $"{i:00}-game{n}.png"));
+                    }
+                    if (chosen != null) Library.Select(chosen);
+                    foreach (var name in new[] { "Show more games", "Settings while you play", "Show the games before" })
+                    {
+                        w.UpdateLayout();
+                        if (Find(w, name) is { } b) b.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                        await Task.Delay(500);
+                        if (name == "Show more games" && i == 0) Snapshot(w, Path.Combine(shots, "00-more.png"));
+                    }
+                }
                 if (i == 0)
                 {
                     w.ScrollDown();
@@ -295,16 +319,17 @@ public partial class App : Application
                     Snapshot(w, Path.Combine(shots, "00-max.png"));
                     w.WindowState = WindowState.Normal;
                     await Task.Delay(600);
-                    // Narrow window: the navigation pane folds behind the menu button.
+                    w.PreviewSearch("e");
+                    await Task.Delay(400);
+                    Snapshot(w, Path.Combine(shots, "00-search.png"));
+                    w.PreviewSearch("");
+                    // Narrow window: Home becomes one column.
                     double width = w.Width;
                     w.Width = 640;
                     await Task.Delay(1200);
                     w.ScrollToTop();
                     await Task.Delay(300);
                     Snapshot(w, Path.Combine(shots, "00-narrow.png"));
-                    w.OpenPane();
-                    await Task.Delay(600);
-                    Snapshot(w, Path.Combine(shots, "00-narrow-menu.png"));
                     w.Width = width;
                     await Task.Delay(800);
                 }
@@ -317,7 +342,7 @@ public partial class App : Application
                         Snapshot(w, Path.Combine(shots, $"{i:00}-{s}.png"));
                     }
                     NetworkPage.Instance?.OpenAdvanced();
-                    for (int tab = 1; tab < (NetworkPage.Instance?.TabCount ?? 0); tab++)
+                    for (int tab = Math.Max(1, tabs.From); tab < (NetworkPage.Instance?.TabCount ?? 0) && tab <= tabs.To; tab++)
                     {
                         w.ScrollToTop();
                         NetworkPage.Instance!.SelectTab(tab);
@@ -345,6 +370,11 @@ public partial class App : Application
                     }
                     NetworkPage.Instance?.SelectTab(0);
                 }
+            }
+            if (pages.To < w.PageCount)
+            {
+                Finish();
+                return;
             }
             // The uninstall window, with no button pressed (read-only mode blocks every action anyway).
             var sample = await InstalledApps.LoadAsync();
@@ -374,13 +404,30 @@ public partial class App : Application
             Snapshot(m, Path.Combine(shots, "match.png"));
             m.Close();
             await Task.Delay(1000);
-            sb.AppendLine(SelfTestErrors.Count == 0 ? "SELFTEST OK" : "SELFTEST ERRORS:\n" + string.Join("\n", SelfTestErrors));
+            Finish();
         }
         catch (Exception ex)
         {
             sb.AppendLine("SELFTEST FAIL " + ex);
+            Finish();
         }
-        File.WriteAllText(outFile, sb.ToString());
-        Shutdown();
+
+        static System.Windows.Controls.Button? Find(DependencyObject root, string name)
+        {
+            for (int c = 0; c < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); c++)
+            {
+                var child = System.Windows.Media.VisualTreeHelper.GetChild(root, c);
+                if (child is System.Windows.Controls.Button b && System.Windows.Automation.AutomationProperties.GetName(b) == name) return b;
+                if (Find(child, name) is { } found) return found;
+            }
+            return null;
+        }
+
+        void Finish()
+        {
+            sb.AppendLine(SelfTestErrors.Count == 0 ? sb.ToString().Contains("SELFTEST FAIL") ? "" : "SELFTEST OK" : "SELFTEST ERRORS:\n" + string.Join("\n", SelfTestErrors));
+            File.WriteAllText(outFile, sb.ToString());
+            Shutdown();
+        }
     }
 }

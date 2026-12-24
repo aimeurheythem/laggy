@@ -51,7 +51,7 @@ public sealed class PostCard : Border
         Background = Kit.Card;
         BorderBrush = Kit.CardStroke;
         BorderThickness = new Thickness(1);
-        CornerRadius = new CornerRadius(12);
+        CornerRadius = new CornerRadius(22);
         Margin = new Thickness(0, 0, 0, 14);
         Child = _root;
         Build();
@@ -321,8 +321,8 @@ public sealed class PostCard : Border
         {
             Width = 64,
             Height = 44,
-            CornerRadius = new CornerRadius(12),
-            Background = new SolidColorBrush(Color.FromArgb(0xE0, 0x20, 0x20, 0x20)),
+            CornerRadius = new CornerRadius(22),
+            Background = new SolidColorBrush(Color.FromArgb(0xE0, 0x2B, 0x23, 0x33)),
             Child = Kit.Glyph(Kit.GPlay, 20, Brushes.White),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
@@ -340,7 +340,7 @@ public sealed class PostCard : Border
         stack.Children.Add(foot);
         var card = new Border
         {
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(18),
             BorderBrush = Theme.Stroke,
             BorderThickness = new Thickness(1),
             Background = Theme.Group,
@@ -364,7 +364,7 @@ public sealed class PostCard : Border
         {
             Width = 36,
             Height = 36,
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(18),
             Background = Theme.Control,
             Child = new TextBlock { Text = Kit.GLink, FontFamily = Theme.Icons, FontSize = 14, Foreground = Theme.Sub, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
         });
@@ -398,7 +398,7 @@ public sealed class PostCard : Border
         var details = new Border
         {
             Background = Theme.Group,
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(18),
             Padding = new Thickness(12, 10, 12, 10),
             Margin = new Thickness(0, 6, 0, 0),
             Child = ReadOnlyText(setup, 13),
@@ -421,7 +421,7 @@ public sealed class PostCard : Border
         var grid = new Grid { Margin = new Thickness(16, 12, 16, 10), MinHeight = 20 };
         _countsRow = grid;
         _likeIcon.Width = _likeIcon.Height = 20;
-        _likeIcon.CornerRadius = new CornerRadius(10);
+        _likeIcon.CornerRadius = new CornerRadius(18);
         _likeIcon.Background = Theme.Accent;
         _likeIcon.Child = new TextBlock { Text = Kit.GHeartFill, FontFamily = Theme.Icons, FontSize = 10, Foreground = Theme.OnAccent, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var likes = new StackPanel { Orientation = Orientation.Horizontal };

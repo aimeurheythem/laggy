@@ -35,8 +35,10 @@ public static class WarpTunnel
         var account = WarpAccount.Load() ?? Save(WarpAccount.Register());
         // Drop the external Cloudflare WARP app if it is connected, so two tunnels don't fight. No-op when it isn't installed.
         Warp.Cmd("disconnect");
-        // With no tunnel up, probe Cloudflare's entries over the direct path and lock onto the fastest IP:port (null = default).
-        string? endpoint = WarpProbe.FastestEndpoint(account);
+        // With no tunnel up, probe Cloudflare's entries over the direct path and lock onto the fastest IP:port. The tunnel
+        // carries all traffic, so without an entry that answers it would cut the PC's internet: stop before installing it.
+        string endpoint = WarpProbe.FastestEndpoint(account)
+            ?? throw new InvalidOperationException("No Cloudflare WARP server answered from this connection, so the tunnel was not started. Your internet is unchanged.");
         File.WriteAllText(ConfFile, account.Config(endpoint));
         Shell.Check(Shell.Run(Exe, $"/installtunnelservice \"{ConfFile}\""));
     }

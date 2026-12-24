@@ -26,8 +26,8 @@ internal static class Kit
     public static readonly SolidColorBrush Card = Theme.Layer;          // #242424
     public static readonly SolidColorBrush CardStroke = Theme.LayerStroke; // #2E2E2E
     public static readonly SolidColorBrush Bubble = Theme.Group;          // #2D2D2D
-    public static readonly SolidColorBrush MediaBg = Freeze(new SolidColorBrush(Color.FromRgb(0x16, 0x16, 0x16)));
-    public static readonly SolidColorBrush Scrim = Freeze(new SolidColorBrush(Color.FromArgb(0xC8, 0x0E, 0x0E, 0x0E)));
+    public static readonly SolidColorBrush MediaBg = Freeze(new SolidColorBrush(Color.FromRgb(0x24, 0x1C, 0x2C)));
+    public static readonly SolidColorBrush Scrim = Freeze(new SolidColorBrush(Color.FromArgb(0xD0, 0x1E, 0x16, 0x26)));
 
     private static SolidColorBrush Freeze(SolidColorBrush b)
     {
@@ -88,7 +88,7 @@ internal static class Kit
         Background = Card,
         BorderBrush = CardStroke,
         BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(12),
+        CornerRadius = new CornerRadius(26),
         Padding = padding ?? new Thickness(0),
         Child = child,
     };
@@ -319,14 +319,14 @@ internal static class Kit
 
         var card = new Border
         {
-            Background = new SolidColorBrush(Color.FromRgb(0x2B, 0x2B, 0x2B)),
+            Background = Theme.Control,
             BorderBrush = Theme.Stroke,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12),
+            CornerRadius = new CornerRadius(26),
             MinWidth = minWidth,
             MaxWidth = 340,
             Child = list,
-            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 24, ShadowDepth = 6, Opacity = 0.45, Direction = 270, Color = Color.FromRgb(0x05, 0x05, 0x05) },
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 24, ShadowDepth = 6, Opacity = 0.45, Direction = 270, Color = Color.FromRgb(0x14, 0x0C, 0x1C) },
         };
         popup.Child = new Border { Padding = new Thickness(shadow), Background = Brushes.Transparent, Child = card };
         popup.KeyDown += (_, k) => { if (k.Key == Key.Escape) popup.IsOpen = false; };
@@ -442,7 +442,7 @@ internal sealed class VideoBox : Grid
             Width = 68,
             Height = 68,
             CornerRadius = new CornerRadius(34),
-            Background = new SolidColorBrush(Color.FromArgb(0xB0, 0x10, 0x10, 0x10)),
+            Background = new SolidColorBrush(Color.FromArgb(0xB8, 0x2B, 0x23, 0x33)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x50, 0xFF, 0xFF, 0xFF)),
             BorderThickness = new Thickness(1),
             Child = Kit.Glyph(Kit.GPlay, 24, Brushes.White),

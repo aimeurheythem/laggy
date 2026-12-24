@@ -159,7 +159,7 @@ public sealed class ProcessesPage : PageBase
         Grid.SetRow(list, 1);
         grid.Children.Add(headerBorder);
         grid.Children.Add(list);
-        var group = new Border { Background = Theme.Group, CornerRadius = new CornerRadius(8), Child = grid, ClipToBounds = true };
+        var group = new Surface { Child = grid };
         Grid.SetRow(group, 1);
         root.Children.Add(group);
         return root;

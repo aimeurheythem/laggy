@@ -192,6 +192,12 @@ public sealed class AppSettings
     public List<string> Games { get; set; } = [];
     /// <summary>Games the user removed from My Games: the automatic game scan never adds them back.</summary>
     public List<string> GamesRemoved { get; set; } = [];
+    /// <summary>Home's Boosted / Normal choice: true starts games as they are.</summary>
+    public bool NormalLaunch { get; set; }
+    /// <summary>Games whose own bolt was clicked: they start the other way than <see cref="NormalLaunch"/> says.</summary>
+    public List<string> BoostFlipped { get; set; } = [];
+    /// <summary>Games kept first on Home.</summary>
+    public List<string> PinnedGames { get; set; } = [];
     /// <summary>Newest reply to the user's Community posts already shown to them (for the "Replies to you" strip).</summary>
     public DateTimeOffset? CommunitySeen { get; set; }
 

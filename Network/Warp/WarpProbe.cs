@@ -42,8 +42,8 @@ internal static class WarpProbe
     };
 
     /// <summary>
-    /// The fastest "ip:port" among Cloudflare's WARP entries for this account, or null to use the default endpoint
-    /// (no reply, a lookup failure, or any error — probing never blocks the tunnel).
+    /// The fastest "ip:port" among Cloudflare's WARP entries for this account, or null when none answered
+    /// (no reply or any error).
     /// </summary>
     public static string? FastestEndpoint(WarpAccount account, int probesPer = 3, int timeoutMs = 500)
     {
@@ -87,7 +87,7 @@ internal static class WarpProbe
         }
         catch (Exception ex)
         {
-            Log.Write("WARP probe failed, using default endpoint: " + ex.Message);
+            Log.Write("WARP probe failed: " + ex.Message);
             return null;
         }
     }

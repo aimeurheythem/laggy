@@ -24,7 +24,7 @@ internal static class Dialog
             Foreground = Theme.Fg,
             Title = title,
         };
-        TextOptions.SetTextFormattingMode(w, TextFormattingMode.Display);
+        TextOptions.SetTextFormattingMode(w, TextFormattingMode.Ideal);
         var owner = Application.Current?.MainWindow;
         if (owner is { IsVisible: true } && owner != w)
         {
@@ -40,25 +40,19 @@ internal static class Dialog
         body.LineHeight = 20;
         buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
 
-        var content = new Border { Padding = new Thickness(24, 22, 24, 24), Child = Ui.Stack(heading, body) };
+        var content = new Border { Padding = new Thickness(32, 30, 32, 6), Child = Ui.Stack(heading, body) };
         var footer = new Border
         {
-            Background = Theme.Layer,
-            BorderBrush = Theme.Stroke,
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            Padding = new Thickness(24, 18, 24, 18),
-            CornerRadius = new CornerRadius(0, 0, 8, 8),
+            Padding = new Thickness(32, 20, 28, 28),
             Child = buttons,
         };
         w.Content = new Border
         {
             Background = Theme.Group,
-            BorderBrush = Theme.Stroke,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(36),
             Margin = new Thickness(24),
             MinWidth = 400,
-            Effect = new DropShadowEffect { BlurRadius = 32, ShadowDepth = 8, Direction = 270, Opacity = 0.5, Color = Colors.Black },
+            Effect = new DropShadowEffect { BlurRadius = 32, ShadowDepth = 8, Direction = 270, Opacity = 0.5, Color = Color.FromRgb(0x14, 0x0C, 0x1C) },
             Child = Ui.Stack(content, footer),
         };
         w.MouseLeftButtonDown += (_, e) =>

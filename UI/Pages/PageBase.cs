@@ -14,10 +14,14 @@ public abstract class PageBase
     /// <summary>True when the page has its own scrolling list and must get the window's full height.</summary>
     public virtual bool ScrollsItself => false;
     /// <summary>
-    /// True when the page draws its own top bar and wants the whole window: no title or subtitle above it, the
-    /// sidebar shrinks to icons, and the page scrolls itself (Community).
+    /// True when the page draws its own top bar and wants the whole window: no title or subtitle above it, and the
+    /// page scrolls itself (Home, Game Booster, Community).
     /// </summary>
     public virtual bool Immersive => false;
+    /// <summary>The page's own scroller, when it scrolls itself.</summary>
+    public virtual ScrollViewer? OwnScroller => null;
+    /// <summary>True when the strip at the top of the window is the Boosted / Normal choice and Add game is shown.</summary>
+    public virtual bool Launcher => false;
     public FrameworkElement View => _view ??= Build();
     public UIElement[] HeaderActions => _actions ??= Actions().ToArray();
 
@@ -39,6 +43,17 @@ public sealed class TweakPage(Category category) : PageBase
         Category.Windows => "Snappy Windows",
         Category.Privacy => "Clean & Private",
         _ => "Services",
+    };
+
+    /// <summary>The name in the strip at the top of the window, where seven names share one line.</summary>
+    public static string ShortName(Category c) => c switch
+    {
+        Category.Input => "Input",
+        Category.Gaming => "Graphics",
+        Category.Power => "CPU",
+        Category.Windows => "Windows",
+        Category.Privacy => "Privacy",
+        _ => Name(c),
     };
 
     public static string Glyph(Category c) => c switch
@@ -82,10 +97,8 @@ public sealed class TweakPage(Category category) : PageBase
             var items = Mine.Where(v => v.Tweak.Level == level).ToList();
             if (items.Count == 0) continue;
             root.Children.Add(Ui.Heading(label, root.Children.Count == 0));
-            root.Children.Add(new Border
+            root.Children.Add(new Surface
             {
-                Background = Theme.Group,
-                CornerRadius = new CornerRadius(8),
                 Child = new ItemsControl
                 {
                     ItemsSource = items,

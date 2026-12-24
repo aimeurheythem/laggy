@@ -79,7 +79,7 @@ internal sealed class LatencyScope : FrameworkElement
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly Pen _grid, _trace;
     private readonly Brush _fill, _label;
-    private readonly Typeface _face = new(new FontFamily("Bahnschrift"), FontStyles.Normal, FontWeights.Normal, FontStretches.SemiCondensed);
+    private readonly Typeface _face = new(Theme.Display, FontStyles.Normal, FontWeights.Normal, FontStretches.SemiCondensed);
 
     /// <summary>Average wake-up time over the last two seconds, in ms (NaN before the first sample).</summary>
     public double Average { get; private set; } = double.NaN;
@@ -89,7 +89,7 @@ internal sealed class LatencyScope : FrameworkElement
     {
         Height = 128;
         SnapsToDevicePixels = true;
-        _grid = new Pen(new SolidColorBrush(Color.FromRgb(0x3E, 0x3E, 0x3E)), 1) { DashStyle = new DashStyle([2, 3], 0) };
+        _grid = new Pen(new SolidColorBrush(Color.FromRgb(0x76, 0x6C, 0x82)), 1) { DashStyle = new DashStyle([2, 3], 0) };
         _grid.Freeze();
         _trace = new Pen(Theme.Accent, 1.6) { LineJoin = PenLineJoin.Round };
         _trace.Freeze();

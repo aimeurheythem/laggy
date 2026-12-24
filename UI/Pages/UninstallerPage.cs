@@ -122,7 +122,7 @@ public sealed class UninstallerPage : PageBase
         listGrid.Children.Add(headerBorder);
         listGrid.Children.Add(_list);
         listGrid.Children.Add(_empty);
-        var group = new Border { Background = Theme.Group, CornerRadius = new CornerRadius(8), Child = listGrid, ClipToBounds = true };
+        var group = new Surface { Child = listGrid };
         Grid.SetRow(group, 2);
         root.Children.Add(group);
 
@@ -137,7 +137,7 @@ public sealed class UninstallerPage : PageBase
         _selectionBar = new Border
         {
             Background = Theme.Group,
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(Surface.Radius),
             Padding = new Thickness(18, 10, 14, 10),
             Margin = new Thickness(0, 12, 0, 0),
             Visibility = Visibility.Collapsed,

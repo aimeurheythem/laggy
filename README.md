@@ -26,7 +26,7 @@ A standalone Windows 10/11 gaming and latency tuner (C#, WPF, .NET 10). It is se
   - **Reports**: optional hourly ping tests while Laggy runs (never during a game), best hours to play, matches compared with the baseline, JSON/CSV export, and the data folder and config.
 
   It never touches games: no injection, no drivers, no reading or opening game processes, no packet changes. It only uses Windows settings, the registry, netsh, QoS policies, ETW byte counters per app, and ping, DNS and route tests. Everything it changes goes through the same backup and undo as the tweaks, and anything it creates is named `Laggy_*`. Games, servers, DNS providers and profiles live in `%ProgramData%\Laggy\Network\network-config.json`; entries Laggy could not verify are marked `"verified": false`. Design decisions are in `DECISIONS.md`.
-- **Look**: Windows 11 style, using your Windows accent colour, with Bahnschrift for headings and numbers. The dashboard shows a live measurement of how late Windows wakes up from a 1 ms sleep.
+- **Look**: a dark gaming dashboard. Your games are cards with their own art (read from your Steam files), the chosen game is shown big with its start button, and your measured matches are listed with the server's flag and ping. Fonts: Outfit. Icons: Phosphor. This PC shows a live measurement of how late Windows wakes up from a 1 ms sleep.
 - **Undo**: before each change, the previous value is saved to `%ProgramData%\Laggy\backup.json`. Any tweak, a whole page, or everything can be put back exactly. A Windows restore point is created before the first change of each session. Every change is logged in `log.txt`.
 
 ## Credits

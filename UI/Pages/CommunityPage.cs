@@ -15,18 +15,9 @@ namespace Laggy;
 /// Everything lives on the community's Supabase project (Community/supabase-setup.sql), which enforces who may do
 /// what. The page talks to the server only when it is opened, scrolled or clicked: no timers, no background polling.
 /// </summary>
-public sealed class CommunityPage(DashboardPage? home = null) : PageBase, ICommunityHost
+public sealed class CommunityPage : PageBase, ICommunityHost
 {
-    /// <summary>
-    /// The page is Home: the community feed in the middle and the dashboard cards (<see cref="DashboardPage"/>) in the
-    /// columns beside it. On a narrow window the cards fold into a "Your PC" panel above the feed.
-    /// </summary>
-    private readonly DashboardPage? _home = home;
-    private FrameworkElement[]? _cards;
-    private readonly StackPanel _toolsBody = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 12, 0, 0) };
-    private readonly StackPanel _tools = new() { MaxWidth = 680, Margin = new Thickness(20, 20, 20, 0), Visibility = Visibility.Collapsed };
-    private TextBlock? _toolsChevron;
-    private const string NavTitle = "Home";
+    private const string NavTitle = "Community";
     private const double WideWidth = 900; // below this the right column folds into chips and a bell menu
     private const double HugeWidth = 1380; // from here: a column on each side of the feed
     private static CommunityClient Api => CommunityClient.Shared;
@@ -74,12 +65,13 @@ public sealed class CommunityPage(DashboardPage? home = null) : PageBase, ICommu
     private TextBox? _search;
 
     public override string Title => NavTitle;
-    public override string Subtitle => _home?.Subtitle ?? "Share clips, ask about lag and FPS, and help other players.";
+    public override string Subtitle => "Share clips, ask about lag and FPS, and help other players.";
     public override bool ScrollsItself => true;
     public override bool Immersive => true;
+    public override ScrollViewer OwnScroller => _scroll;
+    public ScrollViewer Scroller => _scroll;
 
     public CommunityUser? User => Api.SignedIn ? Api.User : null;
-    public ScrollViewer Scroller => _scroll;
 
     protected override FrameworkElement Build()
     {
@@ -99,18 +91,7 @@ public sealed class CommunityPage(DashboardPage? home = null) : PageBase, ICommu
         Grid.SetColumn(_side, 4);
         _columns.Children.Add(_side);
         _left.VerticalAlignment = _side.VerticalAlignment = VerticalAlignment.Top;
-        if (_home == null) _scroll.Content = _columns;
-        else
-        {
-            // Home: the bar stays on top, the feed in the middle, the dashboard cards beside it (or folded above it).
-            _ = _home.View; // builds the cards
-            _cards = _home.HomeCards;
-            BuildTools();
-            var all = new StackPanel();
-            all.Children.Add(_tools);
-            all.Children.Add(_columns);
-            _scroll.Content = all;
-        }
+        _scroll.Content = _columns;
         Grid.SetRow(_scroll, 1);
         _root.Children.Add(_scroll);
         _scroll.ScrollChanged += (_, e) =>
@@ -131,11 +112,7 @@ public sealed class CommunityPage(DashboardPage? home = null) : PageBase, ICommu
             _wide = wide;
             _huge = huge;
             if (_view != Screen.None) Relayout();
-            else
-            {
-                Rails();
-                PlaceCards(null, null, null);
-            }
+            else Rails();
         };
 
         Grid.SetRowSpan(_overlay, 2);
@@ -145,7 +122,6 @@ public sealed class CommunityPage(DashboardPage? home = null) : PageBase, ICommu
 
     public override void Shown()
     {
-        _home?.Shown();
         if (!CommunityConfig.Ready || App.SelfTest)
         {
             ShowOffline();
@@ -156,7 +132,6 @@ public sealed class CommunityPage(DashboardPage? home = null) : PageBase, ICommu
 
     public override void Hidden()
     {
-        _home?.Hidden();
         _searchDelay?.Stop();
         VideoBox.PauseAll();
     }
@@ -182,7 +157,6 @@ public sealed class CommunityPage(DashboardPage? home = null) : PageBase, ICommu
     private void Clear(Screen view)
     {
         _view = view;
-        ShowTools();
         _gen++;
         _main.Children.Clear();
         CloseOverlay();
@@ -207,8 +181,6 @@ public sealed class CommunityPage(DashboardPage? home = null) : PageBase, ICommu
         _bar.Content = null;
         _main.Children.Clear();
         Rails();
-        PlaceCards(null, null, null);
-        ShowTools();
         var text = App.SelfTest && CommunityConfig.Ready
             ? "The community stays offline in the self-test, which never goes on the internet."
             : "This build of Laggy isn't connected to the community server yet.";
@@ -223,6 +195,10 @@ public sealed class CommunityPage(DashboardPage? home = null) : PageBase, ICommu
         if (Edition.Dev && !CommunityConfig.Ready)
             panel.Children.Add(Ui.Note("To connect it: create the Supabase project, run Community/supabase-setup.sql, then fill in Community/CommunityConfig.cs. The steps are in Community/SETUP.md."));
         _main.Children.Add(Kit.CardBox(panel));
+        if (!App.SelfTest) return;
+        // The self-test looks at the example posts, which are read from this PC.
+        _main.Children.Add(_samples);
+        DrawSamples();
     }
 
     // ---------------------------------------------------------------- top bar
@@ -443,15 +419,12 @@ public sealed class CommunityPage(DashboardPage? home = null) : PageBase, ICommu
     /// </summary>
     private void BuildSide()
     {
-        if (!_wide)
-        {
-            PlaceCards(null, null, null);
-            return;
-        }
+        if (!_wide) return;
         var feeds = SideCard("Feeds", Feeds());
         var rules = SideCard("Before you post", Rules());
         var you = User != null ? SideCard("Replies to you", NoticeList(_huge ? 6 : 4)) : JoinCard();
-        PlaceCards(feeds, rules, you);
+        foreach (var card in _huge ? new[] { feeds, rules } : []) _left.Children.Add(card);
+        foreach (var card in _huge ? new[] { you } : [feeds, you, rules]) _side.Children.Add(card);
     }
 
     /// <summary>Sets the side columns' widths for the window size and empties them.</summary>
@@ -468,79 +441,6 @@ public sealed class CommunityPage(DashboardPage? home = null) : PageBase, ICommu
     }
 
     /// <summary>
-    /// Fills the emptied side columns: the community cards (null when offline or narrow) and, on Home, the dashboard
-    /// cards. Big window: the PC cards on the left, the account, feeds and the rest on the right. Medium: all in the
-    /// right column. Narrow: the PC cards go in the folded "Your PC" panel above the feed.
-    /// </summary>
-    private void PlaceCards(Border? feeds, Border? rules, Border? you)
-    {
-        _toolsBody.Children.Clear();
-        UIElement?[] left, right;
-        var c = _cards;
-        if (c == null)
-        {
-            left = _huge ? [feeds, rules] : [];
-            right = _huge ? [you] : [feeds, you, rules];
-        }
-        else if (!_wide)
-        {
-            foreach (var card in c) _toolsBody.Children.Add(card);
-            left = right = [];
-        }
-        else if (_huge)
-        {
-            left = [c[0], c[1], c[2], c[3], c[4], c[5]];
-            right = [you, feeds, c[6], c[7], rules];
-        }
-        else
-        {
-            left = [];
-            right = [c[0], c[1], you, c[2], c[3], feeds, c[4], c[5], c[6], c[7], rules];
-        }
-        foreach (var e in left) if (e != null) _left.Children.Add(e);
-        foreach (var e in right) if (e != null) _side.Children.Add(e);
-        ShowTools();
-    }
-
-    /// <summary>Narrow Home: the dashboard cards folded into one panel above the feed, opened on a click.</summary>
-    private void BuildTools()
-    {
-        _toolsChevron = new TextBlock { Text = "", FontFamily = Theme.Icons, FontSize = 12, Foreground = Theme.Sub, VerticalAlignment = VerticalAlignment.Center };
-        var text = Ui.Stack(
-            new TextBlock { Text = "Your PC", FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Theme.Fg },
-            new TextBlock { Text = "Boost and play, RAM boost, timer, startup, storage, health check", FontSize = 12.5, Foreground = Theme.Dim, TextTrimming = TextTrimming.CharacterEllipsis });
-        var head = new Grid();
-        head.ColumnDefinitions.Add(new ColumnDefinition());
-        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        head.Children.Add(text);
-        Grid.SetColumn(_toolsChevron, 1);
-        head.Children.Add(_toolsChevron);
-        var toggle = new Button
-        {
-            Style = Ui.S("BtnSubtle"),
-            Content = head,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Padding = new Thickness(16, 10, 16, 10),
-        };
-        Kit.AutomationName(toggle, "Show your PC cards");
-        // The button's template centres its content: size the row to the button so the text sits left and the chevron right.
-        toggle.SizeChanged += (_, e) => head.Width = Math.Max(0, e.NewSize.Width - toggle.Padding.Left - toggle.Padding.Right - 2);
-        toggle.Click += (_, _) =>
-        {
-            bool open = _toolsBody.Visibility != Visibility.Visible;
-            _toolsBody.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-            _toolsChevron.Text = open ? "" : "";
-            Kit.AutomationName(toggle, open ? "Hide your PC cards" : "Show your PC cards");
-        };
-        var card = Kit.CardBox(toggle);
-        _tools.Children.Add(card);
-        _tools.Children.Add(_toolsBody);
-    }
-
-    private void ShowTools() =>
-        _tools.Visibility = _cards != null && !_wide && _view is Screen.Feed or Screen.None ? Visibility.Visible : Visibility.Collapsed;
-
-    /// <summary>
     /// Keeps a side column in view while the feed scrolls, like the side bars of social apps.
     /// A column taller than the window scrolls with the feed until its bottom shows, then stays.
     /// </summary>
@@ -548,9 +448,7 @@ public sealed class CommunityPage(DashboardPage? home = null) : PageBase, ICommu
     {
         if (column.Visibility != Visibility.Visible) return;
         double overflow = Math.Max(0, column.ActualHeight + 40 - _scroll.ViewportHeight);
-        // On Home the columns start below the tiles and the bar: they stick only once scrolled that far.
-        double start = _home != null && _scroll.Content is UIElement content ? _columns.TranslatePoint(new Point(), content).Y : 0;
-        double y = Math.Max(0, _scroll.VerticalOffset - start - overflow);
+        double y = Math.Max(0, _scroll.VerticalOffset - overflow);
         if (column.RenderTransform is TranslateTransform t) t.Y = y;
         else column.RenderTransform = new TranslateTransform(0, y);
     }
@@ -604,7 +502,7 @@ public sealed class CommunityPage(DashboardPage? home = null) : PageBase, ICommu
         {
             Width = 32,
             Height = 32,
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(20),
             Background = on ? Theme.Accent : Theme.Control,
             Child = new TextBlock { Text = Kit.CategoryGlyph(id), FontFamily = Theme.Icons, FontSize = 14, Foreground = on ? Theme.OnAccent : Theme.Sub, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
         });
@@ -1028,7 +926,7 @@ public sealed class CommunityPage(DashboardPage? home = null) : PageBase, ICommu
         panel.Children.Add(head);
         panel.Children.Add(Bar(420, 12, 18));
         panel.Children.Add(Bar(300, 12, 10));
-        panel.Children.Add(new Border { Height = 200, CornerRadius = new CornerRadius(8), Background = Theme.Group, Margin = new Thickness(0, 16, 0, 0) });
+        panel.Children.Add(new Border { Height = 200, CornerRadius = new CornerRadius(20), Background = Theme.Group, Margin = new Thickness(0, 16, 0, 0) });
         var card = Kit.CardBox(panel);
         card.Margin = new Thickness(0, 0, 0, 14);
         card.Opacity = 0.7;
@@ -1289,7 +1187,7 @@ public sealed class CommunityPage(DashboardPage? home = null) : PageBase, ICommu
             HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(20),
             Child = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false },
-            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 40, ShadowDepth = 12, Opacity = 0.5, Color = Color.FromRgb(0x08, 0x08, 0x08), Direction = 270 },
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 40, ShadowDepth = 12, Opacity = 0.5, Color = Color.FromRgb(0x14, 0x0C, 0x1C), Direction = 270 },
         };
         scrim.Children.Add(card);
         void Close()
@@ -1403,7 +1301,7 @@ public sealed class CommunityPage(DashboardPage? home = null) : PageBase, ICommu
         var setupBox = new Border
         {
             Background = Theme.Group,
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(20),
             Padding = new Thickness(12, 10, 12, 10),
             Margin = new Thickness(16, 8, 16, 0),
             Visibility = Visibility.Collapsed,
@@ -1414,7 +1312,7 @@ public sealed class CommunityPage(DashboardPage? home = null) : PageBase, ICommu
         {
             BorderBrush = Theme.Stroke,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(20),
             Margin = new Thickness(16, 12, 16, 0),
             Padding = new Thickness(12, 4, 6, 4),
             MinHeight = 48,
@@ -1666,8 +1564,8 @@ public sealed class CommunityPage(DashboardPage? home = null) : PageBase, ICommu
         {
             grid.Children.Add(new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(0xC0, 0x10, 0x10, 0x10)),
-                CornerRadius = new CornerRadius(6),
+                Background = new SolidColorBrush(Color.FromArgb(0xC0, 0x2B, 0x23, 0x33)),
+                CornerRadius = new CornerRadius(12),
                 Padding = new Thickness(6, 2, 7, 3),
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Bottom,
@@ -1677,7 +1575,7 @@ public sealed class CommunityPage(DashboardPage? home = null) : PageBase, ICommu
         }
         var x = Kit.IconButton(Kit.GClose, "Remove " + m.Name, remove, 10);
         x.Width = x.Height = 26;
-        x.Background = new SolidColorBrush(Color.FromArgb(0xD0, 0x20, 0x20, 0x20));
+        x.Background = new SolidColorBrush(Color.FromArgb(0xD0, 0x2B, 0x23, 0x33));
         x.Foreground = Brushes.White;
         x.HorizontalAlignment = HorizontalAlignment.Right;
         x.VerticalAlignment = VerticalAlignment.Top;

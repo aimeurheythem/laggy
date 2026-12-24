@@ -99,7 +99,7 @@ public sealed class TweakVM : INotifyPropertyChanged
 
     private static Brush MakeBarOff()
     {
-        var b = new SolidColorBrush(Color.FromRgb(0x4A, 0x4A, 0x4A));
+        var b = new SolidColorBrush(Color.FromRgb(0x43, 0x3A, 0x4B));
         b.Freeze();
         return b;
     }

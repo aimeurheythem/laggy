@@ -19,13 +19,14 @@ Read-only self-test: opens every page, reads every tweak's state, saves page scr
 ```
 dotnet build -c Debug -p:SelfTest=true -o selftest
 selftest\Laggy.exe --selftest result.txt        # expect "SELFTEST OK" at the end of result.txt
+selftest\Laggy.exe --selftest r1.txt 4-4 1-4    # only pages 4-4 (and Network tabs 1-4): parts can run at the same time
 ```
 
 A normal Release build asks for elevation. From an unelevated shell, set `__COMPAT_LAYER=RunAsInvoker` to run it read-only (for example with `--selftest` or `--nettest`).
 
 ## Architecture
 
-- **Pages are built in code, not XAML.** Each page derives from `PageBase` (`UI/Pages/PageBase.cs`) and builds its view once in `Build()` with the helpers in `UI/Ui.cs` (`Heading`, `Group`, `Row`, `Switch`, `LabeledSwitch`, `Segmented`, `Btn`, `AsyncBtn`, `Note`) and the colours and fonts in `UI/Theme.cs`. `MainWindow.xaml.cs` registers pages in the sidebar with `Add(glyph, title, factory)`. `Shown()` and `Hidden()` start and stop page timers.
+- **Pages are built in code, not XAML.** Each page derives from `PageBase` (`UI/Pages/PageBase.cs`) and builds its view once in `Build()` with the helpers in `UI/Ui.cs` (`Heading`, `Group`, `Row`, `Switch`, `LabeledSwitch`, `Segmented`, `Btn`, `AsyncBtn`, `Note`) and the colours and fonts in `UI/Theme.cs`. `MainWindow.xaml.cs` registers sections (rail icons) and their pages with `Add(name, icon)` and `Add(section, title, shortName, factory)`. Home and Game Booster are `StagePage`s built from the cards in `UI/Cards.cs`; their games come from `UI/Library.cs`. Icons are Phosphor (`UI/Ph.cs`). `Shown()` and `Hidden()` start and stop page timers.
 - **Tweaks.** A `Tweak` (`Core/Tweak.cs`) is a list of `IChange` (`Core/Changes.cs`, `Core/CustomChanges.cs`) with `IsApplied`, `Capture`, `Apply` and `Restore`. `Core/Catalog.cs` lists every tweak. `TweakEngine` captures the old values into `backup.json` before the first apply and restores them on undo. `UI/Hub.cs` wraps tweaks in view models, creates a restore point before the first change of a session (`Hub.SafetyNet`), and runs presets and Undo all. New reversible settings should be new `IChange` types inside this system, not a separate backup.
 - **Data** lives in `%ProgramData%\Laggy` (`AppPaths.Data` in `Core/Shell.cs`): `backup.json`, `settings.json` (`AppSettings`), `log.txt` (`Log.Write`), `dock.json`, and `Network\` for the network optimizer. Self-test and `--nettest` use a temporary folder instead.
 - **Dev and installed editions** (`Core/Edition.cs`). Every build is the dev edition except the one `build-installer.ps1` makes (`-p:LaggyInstaller=true`). The dev edition runs beside the installed Laggy: data in `%ProgramData%\Laggy-Dev`, its own single-instance names and start-with-Windows task (`Laggy-Dev`), and `Laggy_Dev_` names for its ETW sessions, QoS policies and firewall rules. It shows a yellow DEV badge in the title bar and a yellow dot on its tray icon. Windows settings themselves are shared, so don't toggle the same tweak in both. Build any new global name from `Edition.Prefix` or `Edition.AppId`, never a literal `Laggy_`.

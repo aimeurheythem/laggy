@@ -1,30 +1,38 @@
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Effects;
+using System.Windows.Shapes;
 
 namespace Laggy;
 
 public partial class MainWindow : Window
 {
-    private readonly List<(RadioButton Button, string Title, Border? Header, Func<PageBase> Create)> _nav = [];
-    private readonly List<(RadioButton Button, Image Icon, TextBlock Label, FrameworkElement Badge, string Title)> _navParts = [];
-    private readonly Dictionary<int, PageBase> _pages = [];
-    private readonly Dictionary<string, FrameworkElement> _badges = [];
-    private PageBase? _current;
-    private Border? _group;
-    private int _index = -1;
-    private bool? _compact;
-    private bool _navOpen;
-    private bool? _rail;
+    /// <summary>One round icon in the rail and the pages behind it.</summary>
+    private sealed class Section(string name, Geometry icon)
+    {
+        public string Name => name;
+        public Geometry Icon => icon;
+        public List<int> Pages { get; } = [];
+        public int Last { get; set; } = -1;
+        public RadioButton Button { get; set; } = null!;
+        public Ellipse Dot { get; } = new()
+        {
+            Width = 11, Height = 11, Fill = Theme.Alert, Visibility = Visibility.Collapsed,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 8, 9, 0),
+        };
+    }
 
-    // Below this width the navigation pane folds away behind a menu button, as in Windows 11 Settings.
-    private const double CompactWidth = 1000;
-    private const double PaneWidth = 300;
-    // Immersive pages (Community) shrink the sidebar to a rail of icons.
-    private const double RailWidth = 64;
+    private readonly List<(string Title, string Short, Section Section, Func<PageBase> Create)> _nav = [];
+    private readonly List<Section> _sections = [];
+    private readonly Dictionary<int, PageBase> _pages = [];
+    private readonly HashSet<string> _badges = [];
+    private PageBase? _current;
+    private int _index = -1;
 
     public int PageCount => _nav.Count;
     public string CurrentTitle => _current?.Title ?? "";
@@ -34,183 +42,202 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         FontFamily = Theme.Font;
+        var area = SystemParameters.WorkArea;
+        Width = Math.Min(Width, area.Width - 24);
+        Height = Math.Min(Height, area.Height - 24);
         if (Edition.Dev)
         {
             Title = Edition.DisplayName;
             DevBadge.Visibility = Visibility.Visible;
             DevBadge.ToolTip = $"Development build. Its own settings, backups and log are in {AppPaths.Data}; the installed Laggy keeps its own.";
-            Icon = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(Tray.AppIcon.Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+            Icon = Imaging.CreateBitmapSourceFromHIcon(Tray.AppIcon.Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
         }
-        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
 
-        Add(NavIcons.Dashboard, "Home", () => new CommunityPage(new DashboardPage(this)));
-        Group("Gaming");
-        Add(NavIcons.Booster, "Game Booster", () => new BoosterPage());
-        Add(NavIcons.Games, "My Games", () => new GamesPage());
-        Add(NavIcons.NetworkOptimizer, "Network Optimizer", () => new NetworkPage());
-        Group("Tweaks");
-        foreach (var c in Enum.GetValues<Category>())
-            Add(NavIcons.For(c), TweakPage.Name(c), () => new TweakPage(c));
-        Group("Tools");
-        Add(NavIcons.Cleanup, "Cleanup", () => new CleanupPage());
-        Add(NavIcons.Startup, "Startup Apps", () => new StartupPage());
-        Add(NavIcons.Processes, "Processes", () => new ProcessesPage());
-        Add(NavIcons.Uninstall, "Uninstall Apps", () => new UninstallerPage());
-        Group("System");
-        Add(NavIcons.Customization, "Customization", () => new CustomizationPage());
-        Add(NavIcons.Restore, "Backup & Restore", () => new RestorePage());
-        Add(NavIcons.About, "About", () => new DashboardPage(this, about: true));
+        var section = Add("Home", Ph.House);
+        Add(section, "Home", "Home", () => new HomePage(this));
+        section = Add("Community", Ph.Chats);
+        Add(section, "Community", "Community", () => new CommunityPage());
+        section = Add("Game Booster", Ph.Bolt);
+        Add(section, "Game Booster", "Game Booster", () => new BoosterPage());
+        Add(section, "My Games", "My Games", () => new GamesPage());
+        section = Add("Network", Ph.Wifi);
+        Add(section, "Network Optimizer", "Network", () => new NetworkPage());
+        section = Add("Tweaks", Ph.Sliders);
+        foreach (var c in Enum.GetValues<Category>()) Add(section, TweakPage.Name(c), TweakPage.ShortName(c), () => new TweakPage(c));
+        section = Add("Tools", Ph.Wrench);
+        Add(section, "Cleanup", "Cleanup", () => new CleanupPage());
+        Add(section, "Startup Apps", "Startup", () => new StartupPage());
+        Add(section, "Processes", "Processes", () => new ProcessesPage());
+        Add(section, "Uninstall Apps", "Uninstall", () => new UninstallerPage());
+        section = Add("Settings", Ph.Gear);
+        Add(section, "This PC", "This PC", () => new DashboardPage(this));
+        Add(section, "Customization", "Customization", () => new CustomizationPage());
+        Add(section, "Backup & Restore", "Backup", () => new RestorePage());
 
-        ModeText.Text = TweakEngine.ReadOnly ? "Read-only, not running as administrator" : "";
-        PcName.Text = Environment.MachineName;
-        PcText.Text = $"{SystemInfo.WindowsShort} · {SystemInfo.CpuShort}";
-        PcText.ToolTip = $"{SystemInfo.WindowsShort}\n{SystemInfo.CpuShort}";
+        if (TweakEngine.ReadOnly)
+        {
+            ModeText.Text = "Read-only";
+            ModeText.ToolTip = "Laggy isn't running as administrator, so it can show everything but change nothing.";
+            ModeText.Visibility = Visibility.Visible;
+        }
         ShowAvatar();
         Laggy.Community.CommunityClient.Shared.UserChanged += () => Dispatcher.InvokeAsync(CommunityUserChanged);
 
         Hub.Banner += ShowBanner;
+        Hub.Changed += UpdateBell;
+        UpdateBell();
+        SourceInitialized += (_, _) => HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(Hook);
         StateChanged += (_, _) =>
         {
             bool max = WindowState == WindowState.Maximized;
-            Root.Margin = new Thickness(max ? 7 : 0);
+            Root.CornerRadius = new CornerRadius(max ? 0 : 44);
             Root.BorderThickness = new Thickness(max ? 0 : 1);
-            MaxBtn.Content = max ? "" : "";
+            MaxIcon.Icon = max ? Ph.Restore : Ph.Square;
+            MaxBtn.ToolTip = max ? "Restore" : "Maximise";
         };
         SizeChanged += (_, _) => Arrange();
+        PreviewMouseDown += (_, e) =>
+        {
+            if (Results.Visibility == Visibility.Visible && !Results.IsMouseOver && !NavSearch.IsMouseOver) Results.Visibility = Visibility.Collapsed;
+        };
         Loaded += async (_, _) =>
         {
-            Arrange();
             Navigate(0);
             await Hub.RefreshAsync();
             await CommunityPage.CheckAtStartup(this);
         };
-        Closed += (_, _) => Hub.Banner -= ShowBanner;
-    }
-
-    /// <summary>A small heading that starts a group of pages.</summary>
-    private void Group(string title)
-    {
-        _group = new Border
+        Closed += (_, _) =>
         {
-            Margin = new Thickness(26, 16, 20, 4),
-            Child = new TextBlock { Text = title, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Theme.Dim },
+            Hub.Banner -= ShowBanner;
+            Hub.Changed -= UpdateBell;
         };
-        Nav.Children.Add(_group);
     }
 
-    private void Add(ImageSource icon, string label, Func<PageBase> create)
+    private Section Add(string name, Geometry icon)
     {
-        int index = _nav.Count;
-        var content = new StackPanel { Orientation = Orientation.Horizontal };
-        var image = new Image
-        {
-            Source = icon,
-            Width = 18,
-            Height = 18,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 14, 0),
-        };
-        var text = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
-        content.Children.Add(image);
-        content.Children.Add(text);
-        // A dot after the label when the page has something new (Community: replies to the user's posts).
-        var badge = Ui.Dot(Theme.Accent, 7);
-        badge.Margin = new Thickness(10, 1, 0, 0);
-        badge.Visibility = Visibility.Collapsed;
-        content.Children.Add(badge);
-        _badges[label] = badge;
-        var button = new RadioButton { Content = content, Style = Ui.S("Nav"), GroupName = "nav" };
-        button.Checked += (_, _) => Navigate(index);
-        button.Click += (_, _) => { if (_compact == true) ShowPane(false); };
-        Nav.Children.Add(button);
-        _nav.Add((button, label, _group, create));
-        _navParts.Add((button, image, text, badge, label));
+        var section = new Section(name, icon);
+        var content = new Grid { Children = { Ph.Icon(icon, 27), section.Dot } };
+        section.Button = new RadioButton { Content = content, Style = Ui.S("Rail"), GroupName = "nav", ToolTip = name };
+        AutomationProperties.SetName(section.Button, name);
+        section.Button.Click += (_, _) => Navigate(section.Last >= 0 ? section.Last : section.Pages[0]);
+        Nav.Children.Add(section.Button);
+        _sections.Add(section);
+        return section;
     }
 
-    /// <summary>Shows or hides the dot after a sidebar item.</summary>
-    public void SetBadge(string label, bool on)
+    private void Add(Section section, string title, string shortName, Func<PageBase> create)
     {
-        if (_badges.TryGetValue(label, out var badge)) badge.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        section.Pages.Add(_nav.Count);
+        _nav.Add((title, shortName, section, create));
+    }
+
+    /// <summary>Shows or hides the dot on a page's rail icon.</summary>
+    public void SetBadge(string title, bool on)
+    {
+        if (on) _badges.Add(title);
+        else _badges.Remove(title);
+        foreach (var s in _sections) s.Dot.Visibility = s.Pages.Any(p => _badges.Contains(_nav[p].Title)) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>The bell says when changes wait for a restart, and opens This PC, where the restart button is.</summary>
+    private void UpdateBell()
+    {
+        int n = Hub.PendingRestart.Count;
+        BellDot.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Bell.ToolTip = n == 0 ? "No change is waiting for a restart" : n == 1 ? "1 change is waiting for a restart" : $"{n} changes are waiting for a restart";
+        AutomationProperties.SetName(Bell, (string)Bell.ToolTip);
+    }
+
+    private void Bell_Click(object sender, RoutedEventArgs e) => NavigateTo("This PC");
+
+    // ---------------------------------------------------------------- maximise to the work area
+
+    [StructLayout(LayoutKind.Sequential)] private struct Pt { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] private struct MinMax { public Pt Reserved, MaxSize, MaxPosition, MinTrack, MaxTrack; }
+    [StructLayout(LayoutKind.Sequential)] private struct Box { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] private struct MonitorInfo { public int Size; public Box Monitor, Work; public int Flags; }
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, int flags);
+    [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
+    /// <summary>A window with no frame of its own would cover the taskbar when maximised: this keeps it to the monitor's work area.</summary>
+    private static IntPtr Hook(IntPtr hwnd, int message, IntPtr w, IntPtr l, ref bool handled)
+    {
+        if (message != 0x24 /* WM_GETMINMAXINFO */) return IntPtr.Zero;
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(MonitorFromWindow(hwnd, 2 /* nearest */), ref info)) return IntPtr.Zero;
+        var m = Marshal.PtrToStructure<MinMax>(l);
+        m.MaxPosition = new Pt { X = info.Work.Left - info.Monitor.Left, Y = info.Work.Top - info.Monitor.Top };
+        m.MaxSize = new Pt { X = info.Work.Right - info.Work.Left, Y = info.Work.Bottom - info.Work.Top };
+        Marshal.StructureToPtr(m, l, false);
+        return IntPtr.Zero; // not handled: WPF still applies the minimum size
     }
 
     // ---------------------------------------------------------------- responsive layout
 
+    /// <summary>The space right of the page. Pages that scroll themselves put it inside their own scroller.</summary>
+    public const double Edge = 32;
+
     private void Arrange()
     {
-        bool compact = ActualWidth < CompactWidth;
-        bool rail = !compact && _current?.Immersive == true;
-        if (rail != _rail)
-        {
-            _rail = rail;
-            ShowRail(rail);
-            if (_compact == false) NavColumn.Width = new GridLength(rail ? RailWidth : PaneWidth);
-        }
-        if (compact != _compact)
-        {
-            _compact = compact;
-            NavColumn.Width = new GridLength(compact ? 0 : rail ? RailWidth : PaneWidth);
-            Grid.SetColumnSpan(NavPane, compact ? 2 : 1);
-            NavPane.HorizontalAlignment = compact ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
-            NavPane.Width = compact ? PaneWidth : double.NaN;
-            NavPane.BorderBrush = Theme.LayerStroke;
-            NavPane.BorderThickness = new Thickness(0, compact ? 1 : 0, compact ? 1 : 0, 0);
-            NavPane.CornerRadius = new CornerRadius(0, compact ? 8 : 0, 0, 0);
-            NavPane.Effect = compact ? new DropShadowEffect { BlurRadius = 28, ShadowDepth = 0, Opacity = 0.55 } : null;
-            MenuBtn.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
-            ShowPane(!compact);
-        }
+        if (ActualWidth < 1) return;
+        bool narrow = ActualWidth < 1000;
+        double rail = ActualWidth >= 1280 ? 160 : narrow ? 92 : 122;
+        RailColumn.Width = new GridLength(rail);
+        double scale = Math.Clamp(ActualHeight / 880, 0.58, 1);
+        RailScale.ScaleX = RailScale.ScaleY = scale;
+        Rail.Height = Math.Max(0, (ActualHeight - 2) / scale);
+        double edge = narrow ? 22 : Edge;
+        TopBar.Margin = new Thickness(0, narrow ? 22 : 34, edge, 0);
+        TopRow.Height = new GridLength(narrow ? 92 : 118);
+        Header.Margin = new Thickness(0, 6, edge, narrow ? 18 : 24);
+        Banner.Margin = new Thickness(0, 0, edge, 18);
+        PageTitle.FontSize = narrow ? 26 : 30;
+        bool own = _current?.ScrollsItself == true;
+        Scroller.Padding = _current?.Immersive == true ? new Thickness(0) : own ? new Thickness(0, 0, edge, 24) : new Thickness(0, 0, edge - 8, 36);
 
-        // Tighter margins when the page itself is narrow.
-        double pageWidth = ActualWidth - (compact ? 0 : rail ? RailWidth : PaneWidth);
-        bool narrow = pageWidth < 760;
-        double pad = narrow ? 20 : 40;
-        Header.Margin = new Thickness(pad, 14, pad, narrow ? 16 : 22);
-        Banner.Margin = new Thickness(pad, 0, pad, 18);
-        PageTitle.FontSize = narrow ? 24 : 28;
-        Scroller.Padding = _current?.Immersive == true ? new Thickness(0)
-            : _current?.ScrollsItself == true ? new Thickness(pad, 0, pad, 24) : new Thickness(pad, 0, pad - 8, 36);
+        // The strip gets the room it needs first, the search field what is left (at most the width it has in the design).
+        double room = ActualWidth - rail - edge;
+        double buttons = 18 + 34 * 3 + 14;
+        AddGame.Visibility = _current?.Launcher == true && room > 620 ? Visibility.Visible : Visibility.Collapsed;
+        if (AddGame.Visibility == Visibility.Visible) buttons += 16 + 152;
+        Strip.Measure(new Size(double.PositiveInfinity, 50));
+        double strip = Strip.Children.Count == 0 ? 0 : Strip.DesiredSize.Width + 6;
+        NavSearch.Width = Math.Clamp(room - buttons - strip - 20, 120, 362);
+        StripBox.MaxWidth = Math.Max(90, room - buttons - NavSearch.Width - 20);
+        Results.Margin = new Thickness(0, TopBar.Margin.Top + 58, edge + buttons, 0);
+        Results.Width = Math.Max(300, NavSearch.Width);
     }
 
-    /// <summary>The sidebar as a rail of icons (names in tooltips), or back to the full pane.</summary>
-    private void ShowRail(bool rail)
+    private void Strip_Wheel(object sender, MouseWheelEventArgs e)
     {
-        PcCard.Visibility = NavSearch.Visibility = rail ? Visibility.Collapsed : Visibility.Visible;
-        if (rail) NavSearch.Clear();
-        foreach (var child in Nav.Children)
-            if (child is Border header) header.Visibility = rail ? Visibility.Collapsed : Visibility.Visible;
-        foreach (var (button, icon, label, badge, title) in _navParts)
-        {
-            label.Visibility = rail ? Visibility.Collapsed : Visibility.Visible;
-            icon.Margin = rail ? new Thickness(-3, 0, 0, 0) : new Thickness(0, 0, 14, 0);
-            badge.Margin = rail ? new Thickness(-5, -16, 0, 0) : new Thickness(10, 1, 0, 0);
-            button.ToolTip = rail ? title : null;
-            button.Margin = rail ? new Thickness(12, 2, 12, 2) : new Thickness(12, 1, 12, 1);
-        }
-        Nav.Margin = new Thickness(0, rail ? 10 : 4, 0, 12);
-        // The rail still scrolls with the wheel; a scroll bar would cover its icons.
-        NavScroller.VerticalScrollBarVisibility = rail ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto;
+        StripScroller.ScrollToHorizontalOffset(StripScroller.HorizontalOffset - e.Delta);
+        e.Handled = true;
     }
 
-    private void ShowPane(bool open)
+    /// <summary>The strip at the top: Boosted or Normal on the game pages, otherwise the pages behind the chosen icon.</summary>
+    private void BuildStrip()
     {
-        _navOpen = open;
-        NavPane.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        Scrim.Visibility = open && _compact == true ? Visibility.Visible : Visibility.Collapsed;
-        if (open && _compact == true)
+        Strip.Children.Clear();
+        if (_current!.Launcher)
         {
-            var slide = new TranslateTransform();
-            NavPane.RenderTransform = slide;
-            slide.BeginAnimation(TranslateTransform.XProperty,
-                new DoubleAnimation(-PaneWidth * 0.4, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            Part("Boosted", !Library.NormalLaunch, () => Library.NormalLaunch = false).ToolTip = "Games start with Laggy's boost: memory is freed first, and eFootball gets its whole session boost.";
+            Part("Normal", Library.NormalLaunch, () => Library.NormalLaunch = true).ToolTip = "Games start as they are, with nothing changed.";
         }
-        else NavPane.RenderTransform = null;
+        else if (_nav[_index].Section is { Pages.Count: > 1 } section)
+            foreach (var p in section.Pages)
+                Part(_nav[p].Short, p == _index, () => Navigate(p));
+        StripBox.Visibility = Strip.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        RadioButton Part(string text, bool on, Action pick)
+        {
+            var b = new RadioButton { Content = text, Style = Ui.S("Strip"), GroupName = "strip", IsChecked = on };
+            b.Click += (_, _) => pick();
+            Strip.Children.Add(b);
+            if (on) b.Loaded += (_, _) => b.BringIntoView();
+            return b;
+        }
     }
-
-    /// <summary>Self-test: opens the navigation pane on a narrow window.</summary>
-    public void OpenPane() => ShowPane(true);
-
-    private void Menu_Click(object sender, RoutedEventArgs e) => ShowPane(!_navOpen);
-    private void Scrim_Click(object sender, MouseButtonEventArgs e) => ShowPane(false);
 
     // ---------------------------------------------------------------- account picture
 
@@ -273,9 +300,9 @@ public partial class MainWindow : Window
 
     private void ShowAvatar()
     {
-        // A picture the user picked here wins; then their community (Discord) picture; then the default person.
-        ImageSource? photo = null, own = null;
-        try { photo = own = LoadPicture(AvatarFile); }
+        // A picture the user picked here wins; then their community (Discord) picture; then the game controller.
+        ImageSource? photo = null;
+        try { photo = LoadPicture(AvatarFile); }
         catch (Exception ex) { Log.Write("Avatar: " + ex.Message); }
         if (photo == null)
         {
@@ -284,10 +311,24 @@ public partial class MainWindow : Window
         }
         AvatarPhoto.Fill = photo == null ? null : new ImageBrush(photo) { Stretch = Stretch.UniformToFill };
         AvatarPhoto.Visibility = photo == null ? Visibility.Collapsed : Visibility.Visible;
-        RemoveAvatar.IsEnabled = own != null;
     }
 
+    /// <summary>The menu under the round picture: this PC, and the picture itself.</summary>
     private void Avatar_Click(object sender, RoutedEventArgs e)
+    {
+        bool own = System.IO.File.Exists(AvatarFile);
+        Kit.Menu(Avatar,
+        [
+            new(Environment.MachineName),
+            new($"{SystemInfo.WindowsShort}, {SystemInfo.CpuShort}"),
+            null,
+            new("This PC", () => NavigateTo("This PC"), "\uE7F8"),
+            new("Change picture", ChangePicture, "\uE70F"),
+            own ? new("Use the default picture", RemovePicture, "\uE74D") : null,
+        ], alignLeft: true);
+    }
+
+    private void ChangePicture()
     {
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
@@ -303,42 +344,70 @@ public partial class MainWindow : Window
         catch (Exception ex) { Dialog.Info("Couldn't use that picture", ex.Message); }
     }
 
-    private void RemoveAvatar_Click(object sender, RoutedEventArgs e)
+    private void RemovePicture()
     {
         try { System.IO.File.Delete(AvatarFile); }
         catch (Exception ex) { Log.Write("Avatar: " + ex.Message); }
         ShowAvatar();
     }
 
-    // ---------------------------------------------------------------- page search
+    // ---------------------------------------------------------------- search: games and pages
 
     private void NavSearch_TextChanged(object sender, TextChangedEventArgs e)
     {
         string q = NavSearch.Text.Trim();
-        var groups = new Dictionary<Border, bool>();
-        foreach (var (button, title, group, _) in _nav)
+        ResultList.Children.Clear();
+        Results.Visibility = q.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (q.Length == 0) return;
+        foreach (var game in Library.Games.Where(g => g.Matches(q)).Take(5))
         {
-            bool match = q.Length == 0 || title.Contains(q, StringComparison.OrdinalIgnoreCase);
-            button.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
-            if (group != null) groups[group] = groups.GetValueOrDefault(group) || match;
+            var picture = new Ellipse { Width = 34, Height = 34, Fill = game.AvatarBrush };
+            Result(picture, game.Name, () =>
+            {
+                Library.Select(game);
+                if (_current?.Launcher != true) NavigateTo("Home");
+            });
         }
-        foreach (var (group, any) in groups) group.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var (title, shortName, section, _) in _nav.Where(n => n.Title.Contains(q, StringComparison.OrdinalIgnoreCase) || n.Section.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).Take(6))
+        {
+            var icon = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(17), Background = Theme.GroupHover, Child = Ph.Icon(section.Icon, 18, Theme.Fg) };
+            Result(icon, title, () => NavigateTo(title));
+        }
+        if (ResultList.Children.Count == 0)
+            ResultList.Children.Add(Ui.Txt("No game or page with that name. Use Add game for a game Laggy didn't find.", 14, Theme.Sub, null, new Thickness(14, 10, 14, 12)));
+
+        void Result(UIElement picture, string text, Action open)
+        {
+            var label = Ui.Txt(text, 15, null, FontWeights.SemiBold, new Thickness(12, 0, 0, 0));
+            label.VerticalAlignment = VerticalAlignment.Center;
+            var b = new Button { Style = Ui.S("Ghost"), Content = Ui.Line(picture, label), HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(8, 6, 14, 6), Foreground = Theme.Fg };
+            AutomationProperties.SetName(b, text);
+            b.Click += (_, _) =>
+            {
+                NavSearch.Clear();
+                open();
+            };
+            ResultList.Children.Add(b);
+        }
     }
 
     private void NavSearch_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape) NavSearch.Clear();
-        if (e.Key != Key.Enter) return;
-        int first = _nav.FindIndex(n => n.Button.Visibility == Visibility.Visible);
-        if (first < 0) return;
-        Navigate(first);
-        NavSearch.Clear();
-        if (_compact == true) ShowPane(false);
+        if (e.Key == Key.Enter && ResultList.Children.OfType<Button>().FirstOrDefault() is { } first)
+            first.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
     }
 
+    /// <summary>Self-test: shows what a search finds.</summary>
+    public void PreviewSearch(string text) => NavSearch.Text = text;
+
+    private void AddGame_Click(object sender, RoutedEventArgs e) => GamesPage.AddGame();
+
+    // ---------------------------------------------------------------- pages
+
+    // A page that scrolls itself is scrolled through its own scroller.
+    private ScrollViewer PageScroller => _current?.OwnScroller ?? Scroller;
     /// <summary>Self-test: shows the bottom of the current page for a screenshot.</summary>
-    // A page that scrolls itself (Home) is scrolled through its own scroller.
-    private System.Windows.Controls.ScrollViewer PageScroller => (_current as CommunityPage)?.Scroller ?? Scroller;
     public void ScrollToEnd() => PageScroller.ScrollToEnd();
     public void ScrollToTop() => PageScroller.ScrollToTop();
 
@@ -358,20 +427,24 @@ public partial class MainWindow : Window
         _current?.Hidden();
         if (!_pages.TryGetValue(index, out var page)) _pages[index] = page = _nav[index].Create();
         _current = page;
-        _nav[index].Button.IsChecked = true;
+        var section = _nav[index].Section;
+        section.Last = index;
+        section.Button.IsChecked = true;
 
         PageTitle.Text = page.Title;
         PageSub.Text = page.Subtitle;
         Header.Visibility = page.Immersive ? Visibility.Collapsed : Visibility.Visible;
-        Body.MaxWidth = page.Immersive ? double.PositiveInfinity : 1280;
         HeaderActions.Children.Clear();
         foreach (var a in page.HeaderActions) HeaderActions.Children.Add(a);
         // Pages with their own long list (the uninstaller) scroll inside themselves.
         Scroller.VerticalScrollBarVisibility = page.ScrollsItself ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        BuildStrip();
         Arrange();
         Body.Content = page.View;
         Scroller.ScrollToTop();
         Dispatcher.BeginInvoke(() => Scroller.ScrollToVerticalOffset(0), System.Windows.Threading.DispatcherPriority.Loaded);
+        if (SystemParameters.ClientAreaAnimation && !App.SelfTest)
+            Body.BeginAnimation(OpacityProperty, new DoubleAnimation(0.35, 1, TimeSpan.FromMilliseconds(180)));
         page.Shown();
     }
 

@@ -26,7 +26,7 @@ internal sealed class RingGauge : FrameworkElement
     private double _value, _trailTo;
     private bool _first = true;
     private readonly Pen _track, _fill;
-    private readonly Typeface _number = new(new FontFamily("Bahnschrift"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+    private readonly Typeface _number = new(Theme.Display, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
     private readonly Typeface _label = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
     public string Caption { get; set; } = "";
@@ -36,7 +36,7 @@ internal sealed class RingGauge : FrameworkElement
     public RingGauge()
     {
         Width = Height = 112;
-        _track = new Pen(new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3A)), 9);
+        _track = new Pen(new SolidColorBrush(Color.FromRgb(0x43, 0x3A, 0x4B)), 9);
         _track.Freeze();
         _fill = new Pen(Theme.Accent, 9) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
         _fill.Freeze();

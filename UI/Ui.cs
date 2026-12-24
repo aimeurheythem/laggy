@@ -6,8 +6,8 @@ using System.Windows.Media;
 namespace Laggy;
 
 /// <summary>
-/// Builders for code-made pages. The layout language is Windows 11's: grouped rows on a slightly lighter
-/// surface, separated by hairlines, with the control for each row on its right.
+/// Builders for code-made pages. Grouped rows on one lighter surface with large round corners,
+/// separated by hairlines, with the control for each row on its right. Buttons, fields and strips are pills.
 /// </summary>
 internal static class Ui
 {
@@ -23,7 +23,7 @@ internal static class Ui
         Margin = margin ?? new Thickness(0),
     };
 
-    /// <summary>Bahnschrift, for headings and measurements.</summary>
+    /// <summary>The display font, for headings and measurements.</summary>
     public static TextBlock Display(string text, double size, FontWeight? weight = null, Brush? fg = null) => new()
     {
         Text = text,
@@ -34,11 +34,11 @@ internal static class Ui
         TextWrapping = TextWrapping.Wrap,
     };
 
-    public static TextBlock Title(string text) => Txt(text, 14);
+    public static TextBlock Title(string text) => Txt(text, 15.5, null, FontWeights.SemiBold);
 
     public static TextBlock Sub(string text, Thickness? margin = null)
     {
-        var t = Txt(text, 12.5, Theme.Sub, null, margin ?? new Thickness(0, 3, 0, 0));
+        var t = Txt(text, 13, Theme.Sub, null, margin ?? new Thickness(0, 3, 0, 0));
         t.LineHeight = 18;
         return t;
     }
@@ -47,10 +47,10 @@ internal static class Ui
     public static TextBlock Heading(string text, bool first = false) => new()
     {
         Text = text,
-        FontSize = 14,
-        FontWeight = FontWeights.SemiBold,
+        FontSize = 20,
+        FontWeight = FontWeights.Bold,
         Foreground = Theme.Fg,
-        Margin = new Thickness(2, first ? 0 : 28, 0, 8),
+        Margin = new Thickness(10, first ? 0 : 32, 0, 12),
     };
 
     /// <summary>Rows on one rounded surface, separated by hairlines.</summary>
@@ -63,10 +63,8 @@ internal static class Ui
                 b.BorderThickness = new Thickness(0, 1, 0, 0);
             stack.Children.Add(row);
         }
-        return new Border
+        return new Surface
         {
-            Background = Theme.Group,
-            CornerRadius = new CornerRadius(8),
             Child = stack,
             SnapsToDevicePixels = true,
         };
@@ -109,8 +107,8 @@ internal static class Ui
         return new Border
         {
             BorderBrush = Theme.Hairline,
-            Padding = new Thickness(18, 14, 18, 14),
-            MinHeight = 64,
+            Padding = new Thickness(26, 16, 24, 16),
+            MinHeight = 70,
             Child = grid,
         };
     }
@@ -218,11 +216,9 @@ internal static class Ui
         }
         return new Border
         {
-            Background = new SolidColorBrush(Color.FromRgb(0x24, 0x24, 0x24)),
-            BorderBrush = Theme.Stroke,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(5),
-            Padding = new Thickness(2),
+            Background = Theme.Control,
+            CornerRadius = new CornerRadius(21),
+            Padding = new Thickness(3),
             Child = line,
             HorizontalAlignment = HorizontalAlignment.Left,
         };
@@ -250,8 +246,8 @@ internal static class Ui
     public static Border Tag(string text, Brush fg, Brush bg) => new()
     {
         Background = bg,
-        CornerRadius = new CornerRadius(3),
-        Padding = new Thickness(6, 1, 6, 2),
+        CornerRadius = new CornerRadius(10),
+        Padding = new Thickness(9, 2, 9, 3),
         VerticalAlignment = VerticalAlignment.Center,
         Child = new TextBlock { Text = text, Foreground = fg, FontSize = 11.5 },
     };
@@ -260,10 +256,10 @@ internal static class Ui
     public static TextBlock Note(string text) => new()
     {
         Text = text,
-        FontSize = 12,
+        FontSize = 12.5,
         Foreground = Theme.Dim,
         TextWrapping = TextWrapping.Wrap,
-        Margin = new Thickness(2, 8, 0, 0),
+        Margin = new Thickness(10, 10, 0, 0),
         MaxWidth = 760,
         HorizontalAlignment = HorizontalAlignment.Left,
     };
@@ -272,4 +268,25 @@ internal static class Ui
         bytes >= 1L << 30 ? $"{bytes / (double)(1L << 30):0.0} GB" :
         bytes >= 1L << 20 ? $"{bytes / (double)(1L << 20):0} MB" :
         bytes > 0 ? $"{Math.Max(1, bytes / 1024)} KB" : "";
+}
+
+/// <summary>
+/// The surface every group of rows sits on: large round corners that also cut what is inside, so a row that lights up
+/// under the pointer keeps the panel's shape.
+/// </summary>
+internal sealed class Surface : Border
+{
+    public const double Radius = 28;
+
+    public Surface(double radius = Radius)
+    {
+        Background = Theme.Group;
+        CornerRadius = new CornerRadius(radius);
+        SizeChanged += (_, _) =>
+        {
+            if (Child == null) return;
+            var at = Child.TranslatePoint(new Point(), this);
+            Child.Clip = new RectangleGeometry(new Rect(-at.X, -at.Y, ActualWidth, ActualHeight), radius, radius);
+        };
+    }
 }
