@@ -28,6 +28,15 @@ public class TcpMatchBlockTests
     public void Only_plain_port_lists_are_supported(string ports, bool ok) =>
         Assert.Equal(ok, TcpMatchBlock.Supported(Ef(ports)));
 
+    /// <summary>Match reports (2026-12-13/14) showed eFootball matches over TCP port 5736, outside 30000-35000.</summary>
+    [Fact]
+    public void Built_in_efootball_entry_blocks_tcp_port_5736()
+    {
+        var ef = NetConfigStore.Parse(NetConfigStore.Embedded()).Games.Single(g => g.Id == "efootball");
+        Assert.True(TcpMatchBlock.Supported(ef));
+        Assert.Contains("5736", ef.TcpBlock!.Ports.Split(','));
+    }
+
     [Fact]
     public void Command_blocks_outgoing_tcp_for_that_exe_only()
     {

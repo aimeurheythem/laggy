@@ -36,6 +36,15 @@ public sealed class AdapterReport
     public string LinkText => LinkBps <= 0 ? "unknown speed" : LinkBps >= 1_000_000_000 ? $"{LinkBps / 1e9:0.#} Gbps" : $"{LinkBps / 1e6:0} Mbps";
 }
 
+/// <summary>The adapter a destination is reached through, and whether it's a tunnel or not the normal internet adapter.</summary>
+public sealed record RoutePath(string Name, string Description, bool Vpn, bool SameAsInternet)
+{
+    /// <summary>The game's traffic doesn't take the normal connection: a VPN or tunnel adds its own detour.</summary>
+    public bool Tunnel => Vpn || !SameAsInternet;
+
+    public override string ToString() => $"{Name} ({Description})" + (Tunnel ? ", a tunnel, not the normal connection" : "");
+}
+
 public interface IAdapterProbe
 {
     AdapterReport Read();
@@ -46,7 +55,7 @@ public sealed class AdapterProbe : IAdapterProbe
     [DllImport("iphlpapi.dll")] private static extern int GetBestInterface(uint destAddr, out uint bestIfIndex);
 
     private static readonly string[] VpnWords =
-        ["vpn", "wireguard", "wintun", "openvpn", "tap-windows", "tap-nordvpn", "nordlynx", "proton", "expressvpn", "surfshark",
+        ["vpn", "wireguard", "wintun", "openvpn", "tap-windows", "tap-win32", "tap-nordvpn", "nordlynx", "proton", "expressvpn", "surfshark",
          "anyconnect", "pangp", "fortinet", "forticlient", "globalprotect", "cloudflare warp", "tailscale", "zerotier", "hamachi", "radmin"];
 
     public AdapterReport Read()
@@ -115,11 +124,28 @@ public sealed class AdapterProbe : IAdapterProbe
         catch (NetworkInformationException) { return null; }
     }
 
-    private static bool IsVpn(NetworkInterface n)
+    private static bool IsVpn(NetworkInterface n) =>
+        n.NetworkInterfaceType is NetworkInterfaceType.Ppp || IsVpnText(n.Name + " " + n.Description);
+
+    /// <summary>True when an adapter's name or description reads like a VPN or tunnel (Mudfish's is "TAP-Win32 Adapter V9").</summary>
+    internal static bool IsVpnText(string text) => VpnWords.Any(text.ToLowerInvariant().Contains);
+
+    /// <summary>
+    /// The adapter Windows sends traffic for this address through. A tunnel app (Mudfish, ExitLag and the like) can route
+    /// only the game's servers (Mudfish routed 34.128.0.0/10 to its TAP adapter) while the internet test address still goes
+    /// out directly, so the internet route alone doesn't show it. Null when Windows has no route.
+    /// </summary>
+    public static RoutePath? PathTo(IPAddress destination)
     {
-        if (n.NetworkInterfaceType is NetworkInterfaceType.Ppp) return true;
-        var text = (n.Name + " " + n.Description).ToLowerInvariant();
-        return VpnWords.Any(text.Contains);
+        if (destination.AddressFamily != AddressFamily.InterNetwork) return null;
+        try
+        {
+            if (GetBestInterface(BitConverter.ToUInt32(destination.GetAddressBytes(), 0), out var index) != 0) return null;
+            uint internet = GetBestInterface(BitConverter.ToUInt32(IPAddress.Parse("8.8.8.8").GetAddressBytes(), 0), out var i) == 0 ? i : uint.MaxValue;
+            var n = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(x => IndexOf(x) == (int)index);
+            return new RoutePath(n?.Name ?? $"interface {index}", n?.Description ?? "", n != null && IsVpn(n), index == internet);
+        }
+        catch (NetworkInformationException) { return null; }
     }
 
     /// <summary>The proxy set in Windows' internet settings, or null.</summary>

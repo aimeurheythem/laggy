@@ -53,7 +53,13 @@ public static class RegionLock
         return list;
     }
 
-    /// <summary>EC2 ranges by region, and every GLOBAL range (Global Accelerator, used for matchmaking) as "global" so it's never blocked.</summary>
+    /// <summary>The scope given to Global Accelerator prefixes (the relays eFootball detours through), on top of "global".</summary>
+    internal const string RelayScope = "relay";
+
+    /// <summary>
+    /// EC2 ranges by region, and every GLOBAL range as "global" so the region lock never blocks it. Global Accelerator
+    /// prefixes are listed a second time as <see cref="RelayScope"/>, for the "no detours" switch.
+    /// </summary>
     private static List<(string Scope, string Prefix)> ReadAws(JsonElement root)
     {
         var list = new List<(string, string)>();
@@ -61,13 +67,21 @@ public static class RegionLock
         {
             if (!p.TryGetProperty("ip_prefix", out var v4) || !p.TryGetProperty("region", out var r) || v4.GetString() is not { } prefix || r.GetString() is not { } region) continue;
             string service = p.TryGetProperty("service", out var s) ? s.GetString() ?? "" : "";
-            if (region.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) list.Add(("global", prefix));
+            if (region.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase))
+            {
+                list.Add(("global", prefix));
+                if (service == "GLOBALACCELERATOR") list.Add((RelayScope, prefix));
+            }
             else if (service == "EC2") list.Add((region, prefix));
         }
         return list;
     }
 
-    private static bool IsGlobal(string scope) => scope.Equals("global", StringComparison.OrdinalIgnoreCase);
+    private static bool IsGlobal(string scope) => scope.Equals("global", StringComparison.OrdinalIgnoreCase) || scope == RelayScope;
+
+    /// <summary>Amazon's Global Accelerator ranges (the relays), merged.</summary>
+    internal static List<string> Relays(IReadOnlyList<(string Scope, string Prefix)> prefixes) =>
+        [.. Merge(prefixes.Where(p => p.Scope == RelayScope).Select(p => Cidr(p.Prefix)).OfType<(uint, uint)>()).Select(Text)];
 
     /// <summary>
     /// Google: every region's prefixes except the allowed regions and "global", merged into as few "first-last" ranges as
@@ -98,8 +112,10 @@ public static class RegionLock
     {
         var block = Merge(prefixes.Where(p => blocked(p.Scope)).Select(p => Cidr(p.Prefix)).OfType<(uint, uint)>());
         var keep = Merge(prefixes.Where(p => !blocked(p.Scope)).Select(p => Cidr(p.Prefix)).OfType<(uint, uint)>());
-        return [.. Subtract(block, keep).Select(r => r.First == r.Last ? Ip(r.First) : Ip(r.First) + "-" + Ip(r.Last))];
+        return [.. Subtract(block, keep).Select(Text)];
     }
+
+    private static string Text((uint First, uint Last) r) => r.First == r.Last ? Ip(r.First) : Ip(r.First) + "-" + Ip(r.Last);
 
     /// <summary>A prefix like "34.175.0.0/16" as its first and last address, or null when it isn't valid IPv4.</summary>
     internal static (uint First, uint Last)? Cidr(string prefix)

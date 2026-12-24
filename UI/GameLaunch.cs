@@ -5,9 +5,10 @@ using Laggy.Net;
 namespace Laggy;
 
 /// <summary>
-/// The Dashboard's Launch button: one click gets a game ready and starts it. The first time, it turns on the game's profile
-/// tweaks (restore point first, undone by Undo profile on the Optimize tab). Every time, it turns on Bandwidth Guard,
-/// the live match check and the timer hold for this session, starts the game through Steam, and turns those three
+/// The Dashboard's Boost and play button: one click gets a game ready and starts it. The first time, it turns on the game's
+/// profile tweaks (restore point first, undone by Undo profile on the Optimize tab; for eFootball that includes the region
+/// lock and No detours). Every time, it turns on Bandwidth Guard, the live match check, the timer hold and the game
+/// overlay for this session, starts the game through Steam, swaps Laggy's window for the small match window (<see cref="MatchWindow"/>), and turns those four
 /// back to how they were when the game closes. Nothing is blocked and nothing touches the game process: it is only
 /// found by name, like everywhere else in Laggy.
 /// </summary>
@@ -57,8 +58,8 @@ internal static class GameLaunch
                 if (!Dialog.Ask($"Get {game.Name} ready?",
                         $"The first launch turns on these settings for good:\n\n{list}\n\n" +
                         "A restore point is made first, and Undo profile on the Optimize tab turns them back off.\n\n" +
-                        "Every launch also turns on Bandwidth Guard, the live match check and the timer hold while the game runs.",
-                        "Launch"))
+                        "Every launch also turns on Bandwidth Guard, the live match check, the timer hold and the game overlay while the game runs.",
+                        "Boost and play"))
                     return;
                 await Hub.SafetyNet();
                 var state = N.Profile ?? new ProfileState { Game = game.Id, AppliedAt = DateTime.Now, GuardWasEnabled = N.GuardEnabled, PreviousLimitPercent = N.GuardLimitPercent };
@@ -93,17 +94,28 @@ internal static class GameLaunch
                     session.TimerTurnedOn = true;
                     A.Save();
                 }
+                if (!A.FpsOverlay)
+                {
+                    A.FpsOverlay = true;
+                    session.OverlayTurnedOn = true;
+                    A.Save();
+                }
                 N.Launched = session;
             }
             N.Save();
             NetServices.Guard.Apply();
             NetServices.Live.Apply();
             Booster.Apply();
+            FpsOverlay.Apply();
 
             // explorer.exe hands the link to the signed-in user's shell, so Steam and the game don't start as administrator.
             Process.Start(new ProcessStartInfo("explorer.exe", game.Launch!) { UseShellExecute = false })?.Dispose();
             Log.Write($"Launch: starting {game.Name} ({game.Launch})");
             Watch();
+            // Out of the way: the main window closes to the tray (Live keeps Laggy running there) and the small match
+            // window takes over, with the server, the live graph and the match's numbers.
+            System.Windows.Application.Current.MainWindow?.Close();
+            MatchWindow.Open();
         }
         catch (Exception ex)
         {
@@ -171,7 +183,9 @@ internal static class GameLaunch
     /// <summary>Called at startup: a session left by a Laggy that closed mid-game still ends when the game does.</summary>
     public static void Resume()
     {
-        if (N.Launched != null && !TweakEngine.ReadOnly) Watch();
+        if (N.Launched == null || TweakEngine.ReadOnly) return;
+        Watch();
+        MatchWindow.Open();
     }
 
     private static void Watch()
@@ -247,12 +261,19 @@ internal static class GameLaunch
             A.HoldTimer = false;
             A.Save();
         }
+        if (session.OverlayTurnedOn)
+        {
+            A.FpsOverlay = false;
+            A.Save();
+        }
         N.Launched = null;
         N.Save();
         NetServices.Guard.Apply();
         NetServices.Live.Apply();
         Booster.Apply();
+        FpsOverlay.Apply();
         Log.Write(log);
         Changed?.Invoke();
+        MatchWindow.CloseIfOpen();
     }
 }

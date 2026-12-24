@@ -115,6 +115,7 @@ internal sealed class LatencyScope : FrameworkElement
         double w = ActualWidth, h = ActualHeight;
         if (w < 50 || h < 30) return;
         double plotRight = w - 112;
+        if (plotRight < 20) return; // a layout pass can be this narrow for a moment; nothing fits yet
         double Y(double ms) => h - 4 - Math.Min(ms, Top) / Top * (h - 12);
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 

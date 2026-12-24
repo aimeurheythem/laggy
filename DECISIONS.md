@@ -261,3 +261,69 @@ What was chosen and why, one or two lines each. Newest decisions are added at th
 - **The game is found by process name every 5 seconds**, as everywhere else. The session ends when the game closes, or after 5 minutes if it never appears. A session left by a Laggy that closed mid-game is picked up at the next launch.
 - **Stop (owner-approved, 2026-12-10).** While the game starts or runs, the button turns into Stop. Before the game appears, Stop turns the session boost back off at once; a game that still turns up within the 5 minutes is asked to close. While the game runs, Stop asks first, then sends its windows WM_CLOSE, the same as Alt+F4. No handle to the game process and no forced close: the game may ask the player to confirm, and Stop can be clicked again.
 - **Light while playing:** the card's animations stop while it isn't on screen, nothing animates while the game runs, and Windows' "Animation effects" setting turns them all off.
+
+## Servers tab: no detours (2026-12-13)
+
+- **Evidence (log.txt, 2026-12-11 to 12-13):** with the region lock on, far matches still happened. Konami picked Milan (34.154.x) or Lappeenranta (35.228.0.120); the game connected to it over TCP for about 15 seconds, then played the match through an Amazon Global Accelerator relay (3.33.154.237, 13.248.162.144, 99.83.207.200, 166.117.135.250; all in Amazon's GLOBALACCELERATOR ranges). The relay answers ping in about 29 ms because that ping stops at Amazon's nearest entry point; the far server behind it isn't in that number. That fits the owner's report: "ping 22-30 ms but the game feels slow". Relay matches went from 1-2 a day to 7, 3 and 4 a day on Dec 11-13.
+- **Owner's call (2026-12-13):** close those paths. `net.nodetour` adds `Laggy_NoDetour` rules, scoped to the exe of each game with a region lock: outgoing UDP to Amazon's Global Accelerator ranges (service GLOBALACCELERATOR only, not every GLOBAL range, so CloudFront and the rest stay open), and outgoing TCP to the ranges the region lock blocks, every port except 80 and 443 (logins, menus, store). Same published lists as the region lock; the description carries both list stamps.
+- **Separate switch, not part of the region lock,** so it can be tested and undone alone.
+- **Unverified:** what eFootball does when a far match can't connect at all (find another match, show an error, or count a disconnect), and whether matchmaking itself uses Global Accelerator over UDP. The earlier "relays look like matchmaking probes" note was a guess. If matchmaking stops working with the switch on, that is the answer: turn it off.
+- **Server lock unchanged:** it still never blocks relays or opponents. The Servers tab's relay rows now say "Block with No detours" or "Blocked by No detours".
+
+## Live: match reports (2026-12-13)
+
+- **Why:** the owner wants every eFootball session recorded in full so it can be studied later (by Claude in a dev session) to improve Boost and find new problems. log.txt only had one line per event, and matches under a minute (failed connects, the 15-second TCP tries before a relay) were never saved.
+- **What:** while a game is open, `MatchRecorder` fills one report, `Network\match-reports\<opened>-<game>.json`: Laggy version, measured upload, the `net.*` tweaks that were on when the game opened, every event (watching, restarted, match started/moved/over, what the server is), every match (the session summary, short ones included) with a per-second timeline (ping to router, ISP, server, internet; game packets in and out; longest gap; heavy app), and the 60 busiest addresses the game talked to, with packet counts and the cloud region from the saved Google and Amazon lists.
+- **Light and private:** it reuses the counts and pings the live monitor already takes (no new pings, no new lookups). The region comes from the saved lists, offline: no address goes to ipinfo.io that didn't before. Written after each match (off the loop thread) and when the game closes; the last 100 reports are kept; Delete measurements removes them.
+- **Not in it:** FPS (only logged by the overlay to log.txt every 30 s, when it is on) and connections the firewall blocked (ETW counts only traffic that happened).
+
+## Boost and play, tunnels, fuller match reports (2026-12-13)
+
+- **Evidence:** the 19:29 Madrid match (3 bars) ran through Mudfish. It routed Google Cloud (34.128.0.0/10) to its TAP adapter ("TAP-Win32 Adapter V9"), so the server answered in 49-83 ms instead of the usual 18-30. Laggy missed it twice: "tap-win32" wasn't in the VPN word list, and VPN detection only looked at the route to 8.8.8.8, which Mudfish left alone.
+- **Tunnel check per match:** `AdapterProbe.PathTo(server)` asks Windows (GetBestInterface) which adapter reaches the match server. A VPN-named adapter, or any adapter other than the internet one, is a tunnel. Saved in the session (`routeVia`, `tunnel`), the match report and log.txt. Owner's call: no warning, it's only recorded.
+- **Internet ping every second during matches,** even when the server answers, so a report can tell a slow route to the server from a slow line. One more ping a second (hard rule 8).
+- **FPS in the report:** the overlay passes its reading to the live monitor; each report second carries FPS and 1% low when the reading is under 2 seconds old.
+- **Boost and play (owner's call):** the Launch button is now "Boost and play". It also turns on the game overlay for the session (back off when the game closes), and closes Laggy's window to the tray once the game starts. The overlay shows the server and its ping. The eFootball profile (config version 7) now includes `net.regionlock` and `net.nodetour`, so the first Boost and play turns them on and Undo profile turns them off.
+- **Not possible, said plainly:** Laggy can't pick the opponent or force Konami's matchmaking, so "5 bars every match" can't be guaranteed. What it can do is keep the server Madrid, keep the path direct and the line quiet, and record each match so the next problem can be found.
+- **Card art:** the Boost and play card shows eFootball's banner from the player's own Steam cache (`appcache\librarycache\<appid>\...\library_hero.jpg`), behind a scrim in the card colour; nothing is downloaded or shipped. No art, plain card.
+- **RAM ring:** changes glide (exponential ease-out) and the number counts with them; a drop of 3 points or more (Boost) leaves a fading trail over the freed part. Off with Windows' animation effects.
+
+## Home and About (2026-12-13)
+
+- **Owner's call:** Dashboard and Community are one page, **Home**, the first page. On top: the eFootball card, memory Boost, how late Windows wakes up, startup apps, storage, the health check and tweaks by area. Under them, the community (its bar, then the feed), all in one scroll. The tiles hide while a post or the review queue is open. Home isn't immersive: the sidebar keeps its full width.
+- **About** (last in the sidebar) has the rest: This PC, Protection, the one-click setups (including Undo everything), Processes and Bigger wins outside Windows.
+- Both pages come from `DashboardPage` (`about` flag); Home is `CommunityPage` hosting it. The community's unread dot now sits on Home.
+
+## Home as a social layout (2026-12-13)
+
+- The community bar (sign in, search, Create post) is pinned at the top of Home, and the feed is the centre column, so posts are the first thing on the page.
+- The dashboard cards go in the side columns. Big window (1380 px of page and up): Boost and play, restart bar, RAM boost, timer, startup and storage on the left; account, feeds, health check, tweaks by area and the posting rules on the right. Medium (900 px and up): all of them in the right column. Narrow: they fold into a "Your PC" panel above the feed, closed by default.
+- Home is immersive again (sidebar as an icon rail, no page header), so the three columns have room.
+- The timer card puts its reading under the title when the card is narrower than 440 px, and the tweaks-by-area meters are slimmer, so both fit a 320 px column.
+- Search caret: the Pill text box template applied Padding to its border as well as to the text, so the text started 28 px right of the hint. The border no longer takes Padding, and the search hint moves by the padding instead.
+
+## Match window (2026-12-13)
+
+- Boost and play now swaps the main window for a small match window (`UI/MatchWindow.cs`). Before this, it only closed the main window, and the FPS overlay was the only thing left on screen. A full-screen game hides that overlay, so nothing showed.
+- The window shows the match status and its clock, the server city (green in the preferred region, amber elsewhere), the address and UDP/TCP, the live ping graph (router, ISP, main target), ping now, median, jitter, loss, spikes, FPS with its 1% low, game packets with stalls, and the latest spike's cause. Everything comes from the live monitor. There is no estimate of eFootball's own signal bars, because nothing measures them.
+- It opens at the top right of a second screen when there is one, since a full-screen game covers the first. It never takes focus from the game, and it closes when the game session ends. It has Open Laggy and Close the game buttons.
+- If Laggy restarts while a launch session is still running, the window opens again.
+
+## What the first three match reports said (2026-12-13)
+
+- 19:29, version 1.8.1: Madrid 34.175.8.239 over TCP (a relay), with No TCP match on. Ping median 49 ms, 95th percentile 81 ms. In the last 3 minutes the ping climbed to 80 ms and there were 34 gaps over 100 ms in the game's packets. This was the bad match. The report didn't record the relay's port, so it is unknown whether `tcpBlock` (30000-35000) covers it.
+- 21:39 and 22:10, versions 1.8.3 and 1.8.5: Madrid over UDP. Ping medians were 26 and 35 ms, jitter under 1 ms, no stalls, longest packet gaps 121 and 96 ms, and router and ISP were clean. This is as good as this line gets; there was nothing to tune.
+- In those two matches, 5.5% of the pings to the Google server were lost, while 8.8.8.8 lost under 1%. In the seconds with a lost ping, the game's packets arrived on time: the median gap was 39 ms, the same as the rest of the match. So the server drops pings; it isn't lag. Laggy still counted each lost ping as a "server spike": 55 and 46 false spikes per match. Fix: a lost ping to the game server counts as a spike only when the game's packets were late that same second, or when packet timing isn't known yet (`SpikeRules.LostPingIsLag`). The match window no longer shows that loss in red while the packets are fine.
+- A TCP match now logs its server port or ports from Windows' TCP connection table (`IPGlobalProperties`, the same thing netstat shows; no game access), so the next relay match shows whether `tcpBlock` needs another range.
+- FPS: medians of 180 and 235, with 1% lows above 150. The dips under 60 fall in the first 40 seconds (kickoff) and the last seconds, so they are cutscenes, not gameplay.
+
+
+## eFootball feels slow at a good ping (2026-12-23)
+
+- The owner reports slow, heavy play even at 17-19 ms, with the opponent looking faster. The match reports agree that ping isn't the cause: the same complaint came with clean Madrid matches.
+- Steam threads from 29 September and 8 October 2026 (eFootball v6.1.0) describe matches in slow motion with delayed controls while the FPS counter looks normal. Players say Efficiency Mode on eFootball.exe, or Hyper-Threading off, fixes it. One player wrote "Still not fixed" on 5 November. No Konami statement was found.
+- Laggy's "High CPU priority" is the opposite of that fix, and it was on for eFootball on the owner's PC. My Games now has an eFootball-only switch that starts it at Low priority instead (`CpuPriorityClass` 1). Efficiency Mode also sets EcoQoS, which needs a handle to the game, so Laggy doesn't.
+- Not proven on the owner's PC. The game's packet rate can't show it: eFootball sent 54 packets a second in nearly every match since 16 November, and the server sends 54 too.
+
+## 2026-12-23: Laggy carries its own Cloudflare WARP tunnel (net.warp), hard rule 1 relaxed
+Measured at evening peak: raw path to the Madrid eFootball servers ~50 ms / 5-7 ms jitter; through Cloudflare WARP ~18 ms / <1 ms jitter, 0% loss (same servers, 50 pings each). Only WARP's entry reaches them fast from this line. Owner required the fix to live inside Laggy and be shareable (no separate app), and approved reversing the no-driver/no-VPN rule. Implementation: generate a WireGuard X25519 key (BouncyCastle), register a free WARP account via Cloudflare's client API (wgcf method, no third-party binary), bring the tunnel up/down with the bundled signed wireguard.exe (/installtunnelservice), tunnel named Laggy_WARP. Reversible (Undo removes it), honest (measured), never touches game files/packets. Open caveat: eFootball/Konami VPN policy unverified (ban risk judged low, not zero). Next: port/endpoint optimizer that locks to the fastest Cloudflare entry.

@@ -54,6 +54,13 @@ public static class SpikeRules
         return ms.Value > history.Median + Math.Max(15, 3 * (double.IsNaN(jitter) ? 0 : jitter));
     }
 
+    /// <summary>
+    /// Whether a lost ping to the game server counts as lag. Google's match servers drop about 1 ping in 20 while the
+    /// match itself runs smoothly (the 2026-12-13 reports: 5.5% lost, the game's packets on time those seconds), so a
+    /// lost ping counts only when the game's own packets were late that second, or when they can't be seen (no ETW yet).
+    /// </summary>
+    public static bool LostPingIsLag(bool? packetsStalled) => packetsStalled != false;
+
     /// <summary>Checked in order: the router (local), another app's heavy traffic, the ISP's first router, else the server.</summary>
     public static (SpikeCause Cause, string? App) Classify(bool routerSpiked, string? heavyApp, bool ispSpiked) =>
         routerSpiked ? (SpikeCause.Local, null)

@@ -432,7 +432,8 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TextBox">
-                        <Border x:Name="Bd" Background="#2C2C2C" BorderBrush="#2C2C2C" BorderThickness="1" CornerRadius="19" Padding="{TemplateBinding Padding}">
+                        <!-- No Padding here: the text box already applies its Padding to the text itself. -->
+                        <Border x:Name="Bd" Background="#2C2C2C" BorderBrush="#2C2C2C" BorderThickness="1" CornerRadius="19">
                             <Grid>
                                 <TextBlock x:Name="Hint" Text="{TemplateBinding Tag}" Foreground="#9A9A9A" VerticalAlignment="Center"
                                            Margin="16,0,16,1" TextTrimming="CharacterEllipsis" Visibility="Collapsed" IsHitTestVisible="False"/>

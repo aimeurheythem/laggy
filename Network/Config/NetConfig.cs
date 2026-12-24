@@ -39,6 +39,11 @@ public sealed class GameDef
     public TcpBlockDef? TcpBlock { get; set; }
     /// <summary>Google Cloud regions to allow for "Region lock" (every other region gets blocked), or null when the game has none.</summary>
     public RegionLockDef? RegionLock { get; set; }
+    /// <summary>
+    /// False when the Servers tab's server lock must never block this game's servers: the game (or a platform like FACEIT)
+    /// assigns one server and the match can't connect when it's blocked.
+    /// </summary>
+    public bool ServerLock { get; set; } = true;
     /// <summary>How the Launch button on the Dashboard starts the game: a Steam link like steam://rungameid/1665460, or null.</summary>
     public string? Launch { get; set; }
 

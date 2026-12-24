@@ -6,9 +6,14 @@ using System.Windows.Media;
 
 namespace Laggy;
 
-/// <summary>The live timer measurement, a health check with fixes, one-click setups and the PC's details.</summary>
-public sealed class DashboardPage(MainWindow window) : PageBase
+/// <summary>
+/// Two pages from one set of tiles. Home (shown above the community feed, see <see cref="CommunityPage"/>): the eFootball
+/// card, memory Boost, the live timer measurement, startup apps, storage, the health check and tweaks by area. About:
+/// this PC's details, protection, the one-click setups, processes and the bigger wins outside Windows.
+/// </summary>
+public sealed class DashboardPage(MainWindow window, bool about = false) : PageBase
 {
+    private readonly bool _about = about;
     private TextBlock _reading = null!, _verdict = null!;
     private ToggleButton _hold = null!;
     private StackPanel _health = null!, _setup = null!, _areas = null!;
@@ -20,24 +25,33 @@ public sealed class DashboardPage(MainWindow window) : PageBase
     private bool _checking, _again;
     private static AppSettings S => AppSettings.Current;
 
-    public override string Title => "Dashboard";
-    public override string Subtitle => "What Windows is doing to your input right now, and what to fix first.";
+    public override string Title => _about ? "About" : "Home";
+    public override string Subtitle => _about
+        ? "This PC, its protection, the one-click setups and what's using memory."
+        : "What Windows is doing to your input right now, and what to fix first.";
 
     protected override FrameworkElement Build()
     {
         Hub.Changed += () =>
         {
-            UpdateSetup();
+            if (_about)
+            {
+                UpdateSetup();
+                return;
+            }
             UpdateAreas();
             UpdateRestart();
             _ = UpdateHealth();
         };
 
-        _scope = Scope();
-        _scope.Margin = new Thickness(6);
-        _restart = RestartBar();
-        _launchTile = new LaunchCard();
-        GameLaunch.Changed += _launchTile.Update;
+        if (!_about)
+        {
+            _scope = Scope();
+            _scope.Margin = new Thickness(6);
+            _restart = RestartBar();
+            _launchTile = new LaunchCard();
+            GameLaunch.Changed += _launchTile.Update;
+        }
 
         _health = new StackPanel();
         _healthTile = Tile("Health check", _health);
@@ -45,7 +59,7 @@ public sealed class DashboardPage(MainWindow window) : PageBase
         _setupTile = Tile("Setup", _setup);
         _areas = new StackPanel();
         _areasTile = Tile("Tweaks by area", _areas);
-        _pcTile = Tile("This PC", Facts(
+        if (_about) _pcTile = Tile("This PC", Facts(
             ("Processor", $"{SystemInfo.Cpu}, {SystemInfo.Cores} threads"),
             ("Graphics", string.Join("\n", SystemInfo.Gpus().DefaultIfEmpty("Unknown"))),
             ("Memory", $"{SystemInfo.RamGb:0} GB"),
@@ -67,12 +81,22 @@ public sealed class DashboardPage(MainWindow window) : PageBase
 
         BuildPcManager();
 
+        if (!_about)
+        {
+            // Home places these cards itself, in the columns beside the community feed.
+            foreach (var card in HomeCards) card.Margin = new Thickness(0, 0, 0, 14);
+            return new Border();
+        }
+
         _bento = new Grid { Margin = new Thickness(-6) };
         _bento.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
         _bento.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
         for (int i = 0; i < 10; i++) _bento.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        foreach (var tile in new FrameworkElement[] { _launchTile, _restart, _pcRow1, _pcRow2, _pcRow3, _healthTile, _setupTile, _areasTile, _pcTile, _winsTile })
-            _bento.Children.Add(tile);
+        _pcRow1 = new Grid();
+        _pcRow2 = new Grid();
+        foreach (var t in new[] { _pcTile, _protectTile }) _pcRow1.Children.Add(t);
+        foreach (var t in new[] { _setupTile, _procTile }) _pcRow2.Children.Add(t);
+        foreach (var tile in new FrameworkElement[] { _pcRow1, _pcRow2, _winsTile }) _bento.Children.Add(tile);
         Arrange(wide: true);
         // Two columns when there's room; one column on a narrow window.
         _bento.SizeChanged += (_, e) =>
@@ -83,18 +107,27 @@ public sealed class DashboardPage(MainWindow window) : PageBase
         return _bento;
     }
 
+    /// <summary>Home's cards, in order: Boost and play, the restart bar, RAM boost, the timer, startup, storage, health check, tweaks by area.</summary>
+    public FrameworkElement[] HomeCards => [_launchTile, _restart, _boostTile, _scope, _startupTile, _storageTile, _healthTile, _areasTile];
+
     public override void Shown()
     {
-        _launchTile.Update();
-        UpdateSetup();
-        UpdateAreas();
-        UpdateRestart();
-        _hold.IsChecked = S.HoldTimer;
-        _ = UpdateHealth();
+        if (_about)
+        {
+            UpdateSetup();
+            _ = UpdateProtection();
+        }
+        else
+        {
+            _launchTile.Update();
+            UpdateAreas();
+            UpdateRestart();
+            _hold.IsChecked = S.HoldTimer;
+            _ = UpdateHealth();
+            _ = UpdateStorage();
+            _ = UpdateStartup();
+        }
         UpdateLive();
-        _ = UpdateStorage();
-        _ = UpdateProtection();
-        _ = UpdateStartup();
         _live.Start();
     }
 
@@ -102,7 +135,7 @@ public sealed class DashboardPage(MainWindow window) : PageBase
 
     // ---------------------------------------------------------------- PC Manager style tiles
 
-    private Grid _pcRow1 = null!, _pcRow2 = null!, _pcRow3 = null!;
+    private Grid _pcRow1 = null!, _pcRow2 = null!;
     private TextBlock _diskTitle = null!, _tempLabel = null!;
     private string _drive = SystemDrive;
     private Border _boostTile = null!, _storageTile = null!, _protectTile = null!, _startupTile = null!, _procTile = null!;
@@ -215,13 +248,6 @@ public sealed class DashboardPage(MainWindow window) : PageBase
         _procTile = Tile("Processes", Ui.Stack(Padded(Ui.TwoCol(Ui.Sub("Using the most memory now", new Thickness(0)), manageProcesses)), _procList));
         _procTile.Padding = new Thickness(0, 0, 0, 6);
 
-        // Boost sits beside the timer measurement; Storage and Protection take the timer's old place beside Setup.
-        _pcRow1 = new Grid();
-        _pcRow2 = new Grid();
-        _pcRow3 = new Grid();
-        foreach (var t in new[] { _boostTile, _scope }) _pcRow1.Children.Add(t);
-        foreach (var t in new[] { _startupTile, _procTile }) _pcRow2.Children.Add(t);
-        foreach (var t in new[] { _storageTile, _protectTile }) _pcRow3.Children.Add(t);
     }
 
     private static string SystemDrive => Path.GetPathRoot(Environment.SystemDirectory) ?? @"C:\";
@@ -242,10 +268,14 @@ public sealed class DashboardPage(MainWindow window) : PageBase
 
     private void UpdateLive()
     {
+        if (_about)
+        {
+            _ = UpdateProcesses();
+            return;
+        }
         var (load, total, available) = SystemInfo.Memory();
         _ring.Value = load;
         _memoryText.Text = $"{Ui.Size(total - available)} of {Ui.Size(total)} in use";
-        _ = UpdateProcesses();
     }
 
     private async Task Boost()
@@ -434,9 +464,21 @@ public sealed class DashboardPage(MainWindow window) : PageBase
         text.HorizontalAlignment = HorizontalAlignment.Left;
         var reading = Ui.Stack(_reading, _verdict);
         reading.VerticalAlignment = VerticalAlignment.Top;
-        Grid.SetColumn(reading, 1);
+        head.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        head.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         head.Children.Add(text);
         head.Children.Add(reading);
+        // Beside the text on a wide card; under it in Home's side column.
+        void Fit(double width)
+        {
+            bool tight = width < 440;
+            Grid.SetColumn(reading, tight ? 0 : 1);
+            Grid.SetRow(reading, tight ? 1 : 0);
+            reading.Margin = new Thickness(0, tight ? 14 : 0, 0, 0);
+            _reading.TextAlignment = _verdict.TextAlignment = tight ? TextAlignment.Left : TextAlignment.Right;
+        }
+        Fit(1000);
+        head.SizeChanged += (_, e) => { if (e.WidthChanged) Fit(e.NewSize.Width); };
 
         _hold = Ui.Switch(S.HoldTimer, on =>
         {
@@ -529,12 +571,12 @@ public sealed class DashboardPage(MainWindow window) : PageBase
         {
             var pool = Hub.All.Where(v => v.Tweak.Category == c && v.Reason == null).ToList();
             int on = pool.Count(v => v.IsOn);
-            var meter = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
+            var meter = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 10, 0) }; // slim enough for Home's side column
             foreach (var v in pool)
-                meter.Children.Add(new Border { Width = 6, Height = 14, CornerRadius = new CornerRadius(1), Margin = new Thickness(0, 0, 3, 0), Background = v.IsOn ? Theme.Accent : new SolidColorBrush(Color.FromRgb(0x4A, 0x4A, 0x4A)) });
-            var right = Ui.Line(meter, new TextBlock { Text = $"{on} of {pool.Count}", FontFamily = Theme.Display, FontSize = 14, Foreground = Theme.Sub, Width = 56, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center },
+                meter.Children.Add(new Border { Width = 4, Height = 14, CornerRadius = new CornerRadius(1), Margin = new Thickness(0, 0, 2, 0), Background = v.IsOn ? Theme.Accent : new SolidColorBrush(Color.FromRgb(0x4A, 0x4A, 0x4A)) });
+            var right = Ui.Line(meter, new TextBlock { Text = $"{on} of {pool.Count}", FontFamily = Theme.Display, FontSize = 14, Foreground = Theme.Sub, Width = 44, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center },
                 Ui.Icon("", 12, Theme.Dim));
-            ((TextBlock)right.Children[^1]).Margin = new Thickness(14, 0, 0, 0);
+            ((TextBlock)right.Children[^1]).Margin = new Thickness(10, 0, 0, 0);
             var row = Ui.Row(Ui.Title(TweakPage.Name(c)), right, TweakPage.Glyph(c));
             row.MinHeight = 52;
             row.Padding = new Thickness(18, 10, 18, 10);
@@ -609,34 +651,12 @@ public sealed class DashboardPage(MainWindow window) : PageBase
             Grid.SetColumnSpan(tile, colSpan);
             Grid.SetRowSpan(tile, rowSpan);
         }
-        // The PC Manager rows span the whole width; inside them the tiles sit side by side or stack.
-        Place(_launchTile, 0, 0, 2);
-        Place(_restart, 1, 0, 2);
-        Place(_pcRow1, 2, 0, 2);
-        Place(_pcRow2, 3, 0, 2);
-        ArrangeRow(_pcRow1, [_boostTile, _scope], [1, 1.75], wide);
-        ArrangeRow(_pcRow2, [_startupTile, _procTile], [1, 1], wide);
-        ArrangeRow(_pcRow3, [_storageTile, _protectTile], [1, 1], wide);
-        if (wide)
-        {
-            Place(_pcRow3, 4, 0);
-            Place(_setupTile, 4, 1);
-            Place(_healthTile, 5, 0, 1, 2);
-            Place(_areasTile, 5, 1);
-            Place(_pcTile, 6, 1);
-            Place(_winsTile, 7, 0, 2);
-        }
-        else
-        {
-            Place(_pcRow3, 4, 0, 2);
-            Place(_healthTile, 5, 0, 2);
-            Place(_setupTile, 6, 0, 2);
-            Place(_areasTile, 7, 0, 2);
-            Place(_pcTile, 8, 0, 2);
-            Place(_winsTile, 9, 0, 2);
-        }
-        // Tiles in the right column fill their cell, so the two columns end level.
-        _setupTile.VerticalAlignment = _areasTile.VerticalAlignment = _pcTile.VerticalAlignment = VerticalAlignment.Stretch;
+        // The rows span the whole width; inside them the tiles sit side by side or stack.
+        Place(_pcRow1, 0, 0, 2);
+        Place(_pcRow2, 1, 0, 2);
+        Place(_winsTile, 2, 0, 2);
+        ArrangeRow(_pcRow1, [_pcTile, _protectTile], [1, 1], wide);
+        ArrangeRow(_pcRow2, [_setupTile, _procTile], [1, 1], wide);
 
         _winsGrid.Children.Clear();
         _winsGrid.ColumnDefinitions.Clear();

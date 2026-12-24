@@ -10,6 +10,8 @@ internal static class NetPaths
     public static string Snapshots => Dir(Path.Combine(Root, "snapshots"));
     public static string Sessions => Dir(Path.Combine(Root, "sessions"));
     public static string Probes => Dir(Path.Combine(Root, "probes"));
+    public static string Reports => Dir(Path.Combine(Root, "match-reports"));
+    public static string Warp => Dir(Path.Combine(Root, "warp"));
 
     private static string Dir(string path)
     {
@@ -34,7 +36,7 @@ internal static class NetPaths
 
     /// <summary>The files Delete measurements removes.</summary>
     internal static List<string> MeasurementFiles() =>
-        new[] { Snapshots, Sessions, Probes }.SelectMany(d => Directory.EnumerateFiles(d, "*.json"))
+        new[] { Snapshots, Sessions, Probes, Reports }.SelectMany(d => Directory.EnumerateFiles(d, "*.json"))
             .Append(RegionHistory.FilePath)
             .Append(TweakTrials.FilePath)
             .Where(File.Exists).ToList();

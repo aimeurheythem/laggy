@@ -15,11 +15,20 @@ namespace Laggy;
 /// Everything lives on the community's Supabase project (Community/supabase-setup.sql), which enforces who may do
 /// what. The page talks to the server only when it is opened, scrolled or clicked: no timers, no background polling.
 /// </summary>
-public sealed class CommunityPage : PageBase, ICommunityHost
+public sealed class CommunityPage(DashboardPage? home = null) : PageBase, ICommunityHost
 {
-    private const string NavTitle = "Community";
-    private const double WideWidth = 1060; // below this the right column folds into chips and a bell menu
-    private const double HugeWidth = 1480; // from here: feeds on the left, feed in the middle, replies on the right
+    /// <summary>
+    /// The page is Home: the community feed in the middle and the dashboard cards (<see cref="DashboardPage"/>) in the
+    /// columns beside it. On a narrow window the cards fold into a "Your PC" panel above the feed.
+    /// </summary>
+    private readonly DashboardPage? _home = home;
+    private FrameworkElement[]? _cards;
+    private readonly StackPanel _toolsBody = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 12, 0, 0) };
+    private readonly StackPanel _tools = new() { MaxWidth = 680, Margin = new Thickness(20, 20, 20, 0), Visibility = Visibility.Collapsed };
+    private TextBlock? _toolsChevron;
+    private const string NavTitle = "Home";
+    private const double WideWidth = 900; // below this the right column folds into chips and a bell menu
+    private const double HugeWidth = 1380; // from here: a column on each side of the feed
     private static CommunityClient Api => CommunityClient.Shared;
 
     private readonly Grid _root = new() { Background = Theme.Bg };
@@ -65,7 +74,7 @@ public sealed class CommunityPage : PageBase, ICommunityHost
     private TextBox? _search;
 
     public override string Title => NavTitle;
-    public override string Subtitle => "Share clips, ask about lag and FPS, and help other players.";
+    public override string Subtitle => _home?.Subtitle ?? "Share clips, ask about lag and FPS, and help other players.";
     public override bool ScrollsItself => true;
     public override bool Immersive => true;
 
@@ -90,7 +99,18 @@ public sealed class CommunityPage : PageBase, ICommunityHost
         Grid.SetColumn(_side, 4);
         _columns.Children.Add(_side);
         _left.VerticalAlignment = _side.VerticalAlignment = VerticalAlignment.Top;
-        _scroll.Content = _columns;
+        if (_home == null) _scroll.Content = _columns;
+        else
+        {
+            // Home: the bar stays on top, the feed in the middle, the dashboard cards beside it (or folded above it).
+            _ = _home.View; // builds the cards
+            _cards = _home.HomeCards;
+            BuildTools();
+            var all = new StackPanel();
+            all.Children.Add(_tools);
+            all.Children.Add(_columns);
+            _scroll.Content = all;
+        }
         Grid.SetRow(_scroll, 1);
         _root.Children.Add(_scroll);
         _scroll.ScrollChanged += (_, e) =>
@@ -105,12 +125,17 @@ public sealed class CommunityPage : PageBase, ICommunityHost
         {
             bool huge = e.NewSize.Width >= HugeWidth;
             bool wide = e.NewSize.Width >= WideWidth;
-            _columns.Width = Math.Max(0, Math.Min(e.NewSize.Width - 40, huge ? 1420 : wide ? 1008 : 680));
+            _columns.Width = Math.Max(0, Math.Min(e.NewSize.Width - 40, huge ? 1480 : wide ? 1028 : 680));
             _main.MaxWidth = huge ? 760 : 680;
             if (wide == _wide && huge == _huge) return;
             _wide = wide;
             _huge = huge;
             if (_view != Screen.None) Relayout();
+            else
+            {
+                Rails();
+                PlaceCards(null, null, null);
+            }
         };
 
         Grid.SetRowSpan(_overlay, 2);
@@ -120,6 +145,7 @@ public sealed class CommunityPage : PageBase, ICommunityHost
 
     public override void Shown()
     {
+        _home?.Shown();
         if (!CommunityConfig.Ready || App.SelfTest)
         {
             ShowOffline();
@@ -130,6 +156,7 @@ public sealed class CommunityPage : PageBase, ICommunityHost
 
     public override void Hidden()
     {
+        _home?.Hidden();
         _searchDelay?.Stop();
         VideoBox.PauseAll();
     }
@@ -155,6 +182,7 @@ public sealed class CommunityPage : PageBase, ICommunityHost
     private void Clear(Screen view)
     {
         _view = view;
+        ShowTools();
         _gen++;
         _main.Children.Clear();
         CloseOverlay();
@@ -166,15 +194,8 @@ public sealed class CommunityPage : PageBase, ICommunityHost
     private void Relayout()
     {
         _bar.Content = TopBar();
-        _side.Children.Clear();
-        _left.Children.Clear();
-        _sideColumn.Width = new GridLength(_huge ? 320 : _wide ? 300 : 0);
-        _gapColumn.Width = new GridLength(_wide ? 28 : 0);
-        _leftColumn.Width = new GridLength(_huge ? 290 : 0);
-        _leftGapColumn.Width = new GridLength(_huge ? 28 : 0);
-        _side.Visibility = _wide ? Visibility.Visible : Visibility.Collapsed;
-        _left.Visibility = _huge ? Visibility.Visible : Visibility.Collapsed;
-        if (_wide) BuildSide();
+        Rails();
+        BuildSide();
 
         if (_main.Children.Count > 0 && _main.Children[0] is FrameworkElement { Tag: "chips" }) _main.Children.RemoveAt(0);
         if (_view == Screen.Feed && !_wide) _main.Children.Insert(0, Chips());
@@ -185,8 +206,9 @@ public sealed class CommunityPage : PageBase, ICommunityHost
         _view = Screen.None;
         _bar.Content = null;
         _main.Children.Clear();
-        _side.Children.Clear();
-        _left.Children.Clear();
+        Rails();
+        PlaceCards(null, null, null);
+        ShowTools();
         var text = App.SelfTest && CommunityConfig.Ready
             ? "The community stays offline in the self-test, which never goes on the internet."
             : "This build of Laggy isn't connected to the community server yet.";
@@ -247,7 +269,13 @@ public sealed class CommunityPage : PageBase, ICommunityHost
                 Search("");
             }
         };
-        search.Padding = new Thickness(26, 0, 0, 0); // room for the magnifier
+        search.Padding = new Thickness(28, 0, 0, 0); // room for the magnifier
+        // The hint is drawn by the template beside the text, not inside it: move it by the same padding, so the
+        // caret starts where the hint does.
+        search.Loaded += (_, _) =>
+        {
+            if (search.Template?.FindName("Hint", search) is TextBlock hint) hint.Margin = new Thickness(16 + search.Padding.Left, 0, 16, 1);
+        };
         var searchHost = new Grid { VerticalAlignment = VerticalAlignment.Center };
         searchHost.Children.Add(search);
         var magnifier = Kit.Glyph(Kit.GSearch, 14, Theme.Dim);
@@ -415,22 +443,102 @@ public sealed class CommunityPage : PageBase, ICommunityHost
     /// </summary>
     private void BuildSide()
     {
+        if (!_wide)
+        {
+            PlaceCards(null, null, null);
+            return;
+        }
         var feeds = SideCard("Feeds", Feeds());
         var rules = SideCard("Before you post", Rules());
         var you = User != null ? SideCard("Replies to you", NoticeList(_huge ? 6 : 4)) : JoinCard();
-        if (_huge)
+        PlaceCards(feeds, rules, you);
+    }
+
+    /// <summary>Sets the side columns' widths for the window size and empties them.</summary>
+    private void Rails()
+    {
+        _side.Children.Clear();
+        _left.Children.Clear();
+        _sideColumn.Width = new GridLength(_huge ? 340 : _wide ? 320 : 0);
+        _gapColumn.Width = new GridLength(_wide ? 28 : 0);
+        _leftColumn.Width = new GridLength(_huge ? 340 : 0);
+        _leftGapColumn.Width = new GridLength(_huge ? 28 : 0);
+        _side.Visibility = _wide ? Visibility.Visible : Visibility.Collapsed;
+        _left.Visibility = _huge ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// Fills the emptied side columns: the community cards (null when offline or narrow) and, on Home, the dashboard
+    /// cards. Big window: the PC cards on the left, the account, feeds and the rest on the right. Medium: all in the
+    /// right column. Narrow: the PC cards go in the folded "Your PC" panel above the feed.
+    /// </summary>
+    private void PlaceCards(Border? feeds, Border? rules, Border? you)
+    {
+        _toolsBody.Children.Clear();
+        UIElement?[] left, right;
+        var c = _cards;
+        if (c == null)
         {
-            _left.Children.Add(feeds);
-            _left.Children.Add(rules);
-            _side.Children.Add(you);
+            left = _huge ? [feeds, rules] : [];
+            right = _huge ? [you] : [feeds, you, rules];
+        }
+        else if (!_wide)
+        {
+            foreach (var card in c) _toolsBody.Children.Add(card);
+            left = right = [];
+        }
+        else if (_huge)
+        {
+            left = [c[0], c[1], c[2], c[3], c[4], c[5]];
+            right = [you, feeds, c[6], c[7], rules];
         }
         else
         {
-            _side.Children.Add(feeds);
-            _side.Children.Add(you);
-            _side.Children.Add(rules);
+            left = [];
+            right = [c[0], c[1], you, c[2], c[3], feeds, c[4], c[5], c[6], c[7], rules];
         }
+        foreach (var e in left) if (e != null) _left.Children.Add(e);
+        foreach (var e in right) if (e != null) _side.Children.Add(e);
+        ShowTools();
     }
+
+    /// <summary>Narrow Home: the dashboard cards folded into one panel above the feed, opened on a click.</summary>
+    private void BuildTools()
+    {
+        _toolsChevron = new TextBlock { Text = "", FontFamily = Theme.Icons, FontSize = 12, Foreground = Theme.Sub, VerticalAlignment = VerticalAlignment.Center };
+        var text = Ui.Stack(
+            new TextBlock { Text = "Your PC", FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Theme.Fg },
+            new TextBlock { Text = "Boost and play, RAM boost, timer, startup, storage, health check", FontSize = 12.5, Foreground = Theme.Dim, TextTrimming = TextTrimming.CharacterEllipsis });
+        var head = new Grid();
+        head.ColumnDefinitions.Add(new ColumnDefinition());
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.Children.Add(text);
+        Grid.SetColumn(_toolsChevron, 1);
+        head.Children.Add(_toolsChevron);
+        var toggle = new Button
+        {
+            Style = Ui.S("BtnSubtle"),
+            Content = head,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(16, 10, 16, 10),
+        };
+        Kit.AutomationName(toggle, "Show your PC cards");
+        // The button's template centres its content: size the row to the button so the text sits left and the chevron right.
+        toggle.SizeChanged += (_, e) => head.Width = Math.Max(0, e.NewSize.Width - toggle.Padding.Left - toggle.Padding.Right - 2);
+        toggle.Click += (_, _) =>
+        {
+            bool open = _toolsBody.Visibility != Visibility.Visible;
+            _toolsBody.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            _toolsChevron.Text = open ? "" : "";
+            Kit.AutomationName(toggle, open ? "Hide your PC cards" : "Show your PC cards");
+        };
+        var card = Kit.CardBox(toggle);
+        _tools.Children.Add(card);
+        _tools.Children.Add(_toolsBody);
+    }
+
+    private void ShowTools() =>
+        _tools.Visibility = _cards != null && !_wide && _view is Screen.Feed or Screen.None ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>
     /// Keeps a side column in view while the feed scrolls, like the side bars of social apps.
@@ -440,7 +548,9 @@ public sealed class CommunityPage : PageBase, ICommunityHost
     {
         if (column.Visibility != Visibility.Visible) return;
         double overflow = Math.Max(0, column.ActualHeight + 40 - _scroll.ViewportHeight);
-        double y = Math.Max(0, _scroll.VerticalOffset - overflow);
+        // On Home the columns start below the tiles and the bar: they stick only once scrolled that far.
+        double start = _home != null && _scroll.Content is UIElement content ? _columns.TranslatePoint(new Point(), content).Y : 0;
+        double y = Math.Max(0, _scroll.VerticalOffset - start - overflow);
         if (column.RenderTransform is TranslateTransform t) t.Y = y;
         else column.RenderTransform = new TranslateTransform(0, y);
     }

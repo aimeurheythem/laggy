@@ -10,7 +10,12 @@ namespace Laggy;
 /// </summary>
 internal static class GameTweaks
 {
-    public sealed record Option(string Title, string Description, Func<string, bool> IsOn, Action<string, bool> Set);
+    /// <param name="For">The game exe this option is only for, or null for every game.</param>
+    public sealed record Option(string Title, string Description, Func<string, bool> IsOn, Action<string, bool> Set, string? For = null);
+
+    /// <summary>The options to show for a game.</summary>
+    public static IEnumerable<Option> OptionsFor(string exe) =>
+        Options.Where(o => o.For == null || o.For.Equals(Path.GetFileName(exe), StringComparison.OrdinalIgnoreCase));
 
     private const string Ifeo = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\";
     private const string Layers = @"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
@@ -20,17 +25,12 @@ internal static class GameTweaks
     [
         new("High CPU priority",
             "Windows starts the game at High priority every time, so background programs can't take its turns on the processor.",
-            exe => Reg.Get(Reg.Machine, PerfKey(exe), "CpuPriorityClass") is int v && v == 3,
-            (exe, on) =>
-            {
-                if (on) Reg.Set(Reg.Machine, PerfKey(exe), "CpuPriorityClass", 3);
-                else
-                {
-                    Reg.Delete(Reg.Machine, PerfKey(exe), "CpuPriorityClass");
-                    Reg.DeleteKeyIfEmpty(Reg.Machine, PerfKey(exe));
-                    Reg.DeleteKeyIfEmpty(Reg.Machine, Ifeo + Path.GetFileName(exe));
-                }
-            }),
+            exe => Priority(exe) == High, (exe, on) => SetPriority(exe, on ? High : null)),
+        // Efficiency Mode in Task Manager, which players report as the fix, is this priority plus EcoQoS. EcoQoS needs a
+        // handle to the game, so Laggy leaves it out.
+        new("Slow-motion fix (Low CPU priority)",
+            "For matches that feel slow and heavy while the FPS looks fine. Players on Steam report this since eFootball's update of 8 October 2026, and that Low priority with Efficiency Mode fixes it. Not proven on every PC: try it in training first. Replaces High CPU priority and works from the game's next start. Close heavy background programs while you play, because they now go before the game.",
+            exe => Priority(exe) == Low, (exe, on) => SetPriority(exe, on ? Low : null), For: "eFootball.exe"),
         new("Always use the fast graphics card",
             "On laptops and PCs with two GPUs, the game always runs on the powerful one instead of the built-in one.",
             exe => DxPrefs.Get(exe, "GpuPreference") == "2",
@@ -44,6 +44,23 @@ internal static class GameTweaks
             exe => DefenderExcluded(Path.GetDirectoryName(exe)!),
             (exe, on) => SetDefender(Path.GetDirectoryName(exe)!, on)),
     ];
+
+    /// <summary>Values of CpuPriorityClass: the priority Windows gives a program when it starts.</summary>
+    private const int Low = 1, High = 3;
+
+    private static int? Priority(string exe) => Reg.Get(Reg.Machine, PerfKey(exe), "CpuPriorityClass") as int?;
+
+    private static void SetPriority(string exe, int? value)
+    {
+        if (value is int v)
+        {
+            Reg.Set(Reg.Machine, PerfKey(exe), "CpuPriorityClass", v);
+            return;
+        }
+        Reg.Delete(Reg.Machine, PerfKey(exe), "CpuPriorityClass");
+        Reg.DeleteKeyIfEmpty(Reg.Machine, PerfKey(exe));
+        Reg.DeleteKeyIfEmpty(Reg.Machine, Ifeo + Path.GetFileName(exe));
+    }
 
     private static string PerfKey(string exe) => Ifeo + Path.GetFileName(exe) + @"\PerfOptions";
 

@@ -495,7 +495,9 @@ internal sealed class CommunityClient
 
     // ---------------------------------------------------------------- saved sign-in (DPAPI, current Windows user)
 
-    private static readonly byte[] Entropy = Encoding.UTF8.GetBytes(Edition.AppId + ".community");
+    // Computed on each use, not a static field: Shared (above) reads the saved sign-in before the fields down here are set,
+    // so a field was still null then and every restart signed the user out.
+    private static byte[] Entropy => Encoding.UTF8.GetBytes(Edition.AppId + ".community");
 
     private static string? LoadRefreshToken()
     {

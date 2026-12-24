@@ -313,9 +313,9 @@ internal static class Catalog
         {
             Id = Net.ServerLock.TweakId, Category = Category.Network, Level = Level.Situational, Impact = Impact.None,
             Title = "Block the game servers you picked",
-            Description = "Blocks the servers you picked on the Network Optimizer's Servers tab with Windows Firewall rules named Laggy_ServerLock (UDP only, so logins and menus keep working), so matchmaking has to use the ones you keep. Nothing inside the game is touched.",
+            Description = "Blocks the servers you picked on the Network Optimizer's Servers tab with Windows Firewall rules named Laggy_ServerLock (UDP only, so logins and menus keep working; scoped to that game's exe, so other programs are never blocked), so matchmaking has to use the ones you keep. Nothing inside the game is touched.",
             Warning = "With fewer servers allowed, finding a match can take longer or fail.",
-            Changes = [new Net.ServerLockChange(Net.ServerLock.Ranges)],
+            Changes = [new Net.ServerLockChange(Net.ServerLock.Targets)],
         },
         new()
         {
@@ -332,6 +332,23 @@ internal static class Catalog
             Description = "Windows Firewall rules named Laggy_RegionLock block eFootball's outgoing UDP to every Google Cloud region except the ones in Laggy's network config (regionLock, Madrid), and to the Amazon (AWS) regions it lists (Milan and the rest of Europe, Africa and the Middle East except Spain), using Google's and Amazon's published lists of address ranges. Matches can then only run on the allowed region's servers, from the first match. Scoped to eFootball's exe; logins and menus (TCP) and Amazon's matchmaking addresses are not touched. Nothing inside the game is touched.",
             Warning = "If no opponent fits the allowed region, finding a match takes longer or fails. Servers outside Google Cloud and the listed Amazon regions are not blocked. Turn it off to undo.",
             Changes = [new Net.RegionLockChange(Net.RegionLock.Targets)],
+        },
+        new()
+        {
+            Id = Net.NoDetour.TweakId, Category = Category.Network, Level = Level.Situational, Impact = Impact.None,
+            Title = "eFootball: no detours to far servers",
+            Description = "Windows Firewall rules named Laggy_NoDetour close the two ways a far match still got through with the region lock on: eFootball's outgoing UDP to Amazon's Global Accelerator relays (their 29 ms ping is only to Amazon's nearest entry, not to the far server behind it), and its outgoing TCP to the regions the region lock blocks, except ports 80 and 443 (logins, menus, store). Uses the same published lists as the region lock. Nothing inside the game is touched.",
+            Warning = "Not tested with eFootball yet: a match the game can only reach through a relay or TCP won't connect, and if the game counts that as a disconnect it can cost you. Turn it off to undo.",
+            Changes = [new Net.NoDetourChange(Net.NoDetour.Targets)],
+        },
+        new()
+        {
+            Id = Net.WarpTunnel.TweakId, Category = Category.Network, Level = Level.Situational, Impact = Impact.High,
+            Title = "Route through Cloudflare WARP (Algeria fix)",
+            Description = "Builds Laggy's own Cloudflare WARP tunnel so your traffic reaches the game servers over Cloudflare's backbone instead of the congested evening path. Nothing to install: Laggy registers a free WARP account and runs the tunnel with its own bundled WireGuard engine. Measured 2026-12-23 at peak to the Madrid eFootball servers: raw path about 50 ms with 5-7 ms jitter, through WARP about 18 ms with under 1 ms jitter and no loss. Laggy never touches game files or packets; the tunnel is a normal system VPN. Turning it off removes the tunnel.",
+            Warning = "Routes ALL your internet through the tunnel. Using a VPN in online matches may breach the game's terms and carry a ban risk, which is unverified for eFootball (judged low, not zero).",
+            Unsupported = () => Net.WarpTunnel.Available ? null : "This build has no WireGuard engine bundled",
+            Changes = [new Net.WarpTunnelChange()],
         },
         new()
         {

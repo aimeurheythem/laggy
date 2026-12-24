@@ -107,7 +107,7 @@ public class RegionLockTests
               { "ip_prefix": "3.33.128.0/17", "region": "GLOBAL", "service": "GLOBALACCELERATOR" } ] }
             """);
         Assert.Equal("1794670625", token);
-        Assert.Equal([("eu-south-1", "18.102.0.0/16"), ("global", "3.33.128.0/17")], prefixes);
+        Assert.Equal([("eu-south-1", "18.102.0.0/16"), ("global", "3.33.128.0/17"), (RegionLock.RelayScope, "3.33.128.0/17")], prefixes);
     }
 
     [Fact]

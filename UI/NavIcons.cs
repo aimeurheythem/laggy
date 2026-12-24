@@ -63,6 +63,11 @@ internal static class NavIcons
         F("M10,18.6 L0.9,7.4 C5.9,2.4 14.1,2.4 19.1,7.4 Z", G("#4BE3E0", "#0E8FB8")),
         F("M10,18.6 L5.1,12.6 C7.8,10 12.2,10 14.9,12.6 Z", Soft));
 
+    /// <summary>An "i" in a circle: this PC and its state.</summary>
+    public static readonly ImageSource About = Draw(
+        F("M10,1 A9,9 0 1 1 9.99,1 Z", G("#B9B9C6", "#6E6E80")),
+        F("M10,4.6 A1.25,1.25 0 1 1 9.99,4.6 Z M8.9,8.4 H11.1 V15.4 H8.9 Z", White));
+
     /// <summary>Two speech bubbles: players talking.</summary>
     public static readonly ImageSource Community = Draw(
         F("M8.6,1.6 H16.4 C17.8,1.6 19,2.8 19,4.2 V8 C19,9.3 18.3,10.4 17.4,10.6 V13.4 C17.4,13.8 16.9,14 16.6,13.7 L13.6,10.6 H8.6 C7.2,10.6 6,9.4 6,8 V4.2 C6,2.8 7.2,1.6 8.6,1.6 Z", G("#9FD8FF", "#3A8EE6")),

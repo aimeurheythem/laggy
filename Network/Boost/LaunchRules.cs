@@ -13,6 +13,8 @@ public sealed class LaunchSession
     public int PreviousLimitPercent { get; set; }
     public bool LiveTurnedOn { get; set; }
     public bool TimerTurnedOn { get; set; }
+    /// <summary>The game overlay (FPS, server and its ping) was off and this session turned it on.</summary>
+    public bool OverlayTurnedOn { get; set; }
     /// <summary>Stop was clicked while the game ran: Laggy asked it to close, and the session ends when it does.</summary>
     public bool StopRequested { get; set; }
 }

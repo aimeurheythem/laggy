@@ -106,7 +106,7 @@ public sealed class GamesPage : PageBase
             if (!Dialog.Ask("Remove " + Name(exe) + " from My Games?", "Its boosts are turned off and Laggy forgets it. The game itself stays installed.", "Remove", danger: true)) return;
             await Task.Run(() =>
             {
-                foreach (var o in GameTweaks.Options)
+                foreach (var o in GameTweaks.OptionsFor(exe))
                     try { if (o.IsOn(exe)) o.Set(exe, false); } catch { }
             });
             S.Games = S.Games.Where(g => !g.Equals(exe, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -125,11 +125,13 @@ public sealed class GamesPage : PageBase
         header.Padding = new Thickness(18, 16, 18, 16);
 
         var rows = new List<UIElement> { header };
-        rows.AddRange(GameTweaks.Options.Select(o => OptionRow(exe, o)));
+        var switches = new List<(ToggleButton Toggle, GameTweaks.Option Option)>();
+        rows.AddRange(GameTweaks.OptionsFor(exe).Select(o => OptionRow(exe, o, switches)));
         return Ui.Group(rows);
     }
 
-    private static Border OptionRow(string exe, GameTweaks.Option option)
+    /// <param name="group">Every switch of this game: turning one on can turn another off (the two CPU priorities).</param>
+    private static Border OptionRow(string exe, GameTweaks.Option option, List<(ToggleButton Toggle, GameTweaks.Option Option)> group)
     {
         bool on = false;
         try { on = option.IsOn(exe); } catch { }
@@ -149,9 +151,12 @@ public sealed class GamesPage : PageBase
             if (problem == null && now != value) problem = "Windows didn't accept the change.";
             error.Text = problem == null ? "" : "Not changed: " + problem;
             error.Visibility = problem == null ? Visibility.Collapsed : Visibility.Visible;
+            foreach (var (other, o) in group.Where(g => g.Toggle != toggle && g.Toggle.IsChecked == true))
+                try { other.IsChecked = await Task.Run(() => o.IsOn(exe)); } catch { }
             Log.Write($"{Path.GetFileName(exe)}: {option.Title} {(now ? "on" : "off")}" + (problem != null ? " (" + problem + ")" : ""));
         });
         toggle.IsEnabled = !TweakEngine.ReadOnly;
+        group.Add((toggle, option));
         var row = Ui.Row(option.Title, option.Description, Ui.LabeledSwitch(toggle), extra: error);
         row.Padding = new Thickness(66, 14, 18, 14);
         return row;

@@ -116,6 +116,7 @@ internal sealed class FpsOverlay : Window
             return;
         }
         ToDock(r.Fps);
+        Net.NetServices.Live.NoteFps(r.Fps, r.Low1Fps); // for the match report
         _fps.Text = r.Fps.ToString("0");
         // White while frames are even; color only speaks up for stutter (amber some, red heavy).
         double steady = r.Low1Fps / Math.Max(1, r.Fps);
@@ -142,7 +143,9 @@ internal sealed class FpsOverlay : Window
             return;
         }
         var place = live.ServerPlace;
-        _server.Text = "Server: " + (place ?? address);
+        // The server's ping this second, when it answers ping (many don't; then only the place shows).
+        var ms = live.Views.FirstOrDefault(v => v.Address.ToString() == address)?.Last;
+        _server.Text = "Server: " + (place ?? address) + (ms is { } v ? $"  ·  {v:0} ms" : "");
         // Green when the server is in the region the game's config prefers (eFootball: Madrid), amber elsewhere.
         _server.Foreground = NetUi.ServerRegion(live.Game?.Id, place).InIt switch { true => Theme.Good, false => Theme.Caution, null => Steady };
         _server.Visibility = Visibility.Visible;

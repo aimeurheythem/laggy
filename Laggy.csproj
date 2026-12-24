@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -12,7 +12,7 @@
     <ApplicationIcon>Assets\Laggy.ico</ApplicationIcon>
     <!-- The real app always runs as administrator. A self-test build (-p:SelfTest=true) runs unelevated and read-only. -->
     <ApplicationManifest Condition="'$(SelfTest)' != 'true'">app.manifest</ApplicationManifest>
-    <Version>1.8.0</Version>
+    <Version>1.9.3</Version>
     <!-- Every build is the dev build (Core/Edition.cs: own data folder and names, DEV badge) except the installer's. -->
     <DefineConstants Condition="'$(LaggyInstaller)' != 'true'">$(DefineConstants);DEV</DefineConstants>
     <Product>Laggy</Product>
@@ -45,7 +45,16 @@
     <Resource Include="Assets\Laggy.ico" />
     <!-- Default network optimizer config, copied to %ProgramData%\Laggy\Network on first run. -->
     <EmbeddedResource Include="Network\Config\network-config.json" LogicalName="Laggy.network-config.json" />
+    <!-- Bundled, signed WireGuard engine for Laggy's own WARP tunnel (net.warp). Shipped beside the app so people Laggy is shared with install nothing. -->
+    <None Include="Tools\wireguard\wireguard.exe" Link="wireguard\wireguard.exe">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <InternalsVisibleTo Include="Laggy.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- X25519 keypair for the WARP tunnel's WireGuard config (net.warp). Reputable crypto library; never hand-rolled. -->
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.4.0" />
   </ItemGroup>
 
   <ItemGroup>

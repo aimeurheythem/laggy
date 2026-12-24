@@ -181,6 +181,7 @@ internal sealed class LaunchCard : Border
             OpacityMask = new LinearGradientBrush([_wipeEdge, _wipeFade], new Point(0, 0.5), new Point(1, 0.5)),
         };
         var layers = new Grid();
+        if (Art() is { } art) layers.Children.Add(art);
         layers.Children.Add(_pitch);
         layers.Children.Add(grid);
         Child = layers;
@@ -205,6 +206,42 @@ internal sealed class LaunchCard : Border
     }
 
     private static bool Motion => SystemParameters.ClientAreaAnimation;
+
+    /// <summary>
+    /// The game's own banner (from the player's Steam cache) behind the card, cropped to its rounded corners. It sits to the
+    /// right, under the button; a scrim in the card's colour keeps the left half solid so the text reads as before. The pitch
+    /// still wipes over it when the game runs. Null without the art: the card stays plain.
+    /// </summary>
+    private static UIElement? Art()
+    {
+        if (GameArt.AppId(GameLaunch.Game?.Launch) is not { } id || GameArt.Hero(id) is not { } hero) return null;
+        var bg = Theme.Group.Color;
+        var art = new Grid { IsHitTestVisible = false };
+        art.Children.Add(new Border
+        {
+            CornerRadius = new CornerRadius(8),
+            Background = new ImageBrush(hero) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Right, AlignmentY = AlignmentY.Center },
+        });
+        art.Children.Add(new Border
+        {
+            CornerRadius = new CornerRadius(8),
+            Background = new LinearGradientBrush(
+                [new GradientStop(bg, 0), new GradientStop(bg, 0.5), new GradientStop(Alpha(bg, 0xC8), 0.64), new GradientStop(Alpha(bg, 0x38), 1)],
+                new Point(0, 0.5), new Point(1, 0.5)),
+        });
+        // A soft floor so the chips and the button's edge sit on the card, not on the art's brightest pixels.
+        art.Children.Add(new Border
+        {
+            CornerRadius = new CornerRadius(8),
+            Background = new LinearGradientBrush([new GradientStop(Alpha(bg, 0), 0.45), new GradientStop(Alpha(bg, 0x90), 1)], new Point(0.5, 0), new Point(0.5, 1)),
+        });
+        if (Motion)
+        {
+            art.Opacity = 0;
+            art.Loaded += (_, _) => art.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(700)) { EasingFunction = Out });
+        }
+        return art;
+    }
 
     /// <summary>Shows the current state: call when the page is shown and when a launch starts, changes or ends.</summary>
     public void Update()
@@ -236,16 +273,16 @@ internal sealed class LaunchCard : Border
             case State.Blocked:
                 Status("Unavailable", Theme.Caution.Color, pitch);
                 _text.Text = blocked;
-                Face("Launch eFootball", Play, Theme.Control.Color, Theme.Dim.Color, Theme.Dim.Color, clickable: false, animate);
+                Face("Boost and play", Play, Theme.Control.Color, Theme.Dim.Color, Theme.Dim.Color, clickable: false, animate);
                 break;
             case State.Ready:
                 int first = GameLaunch.ProfileToTurnOn().Count;
                 Status("Ready", Theme.Good.Color, pitch);
-                _text.Text = "One click turns on everything below and starts eFootball through Steam, not as administrator. "
+                _text.Text = "One click turns on everything below and the game overlay, starts eFootball through Steam (not as administrator) and closes Laggy to the tray. "
                     + (first > 0
-                        ? $"The first launch also turns on {first} network setting{(first == 1 ? "" : "s")} from the eFootball profile (Undo profile on the Optimize tab)."
-                        : "Nothing is blocked, so peer-to-peer matches connect as usual.");
-                Face("Launch eFootball", Play, Theme.AccentColor, OnAccent, OnAccent, clickable: true, animate);
+                        ? $"The first time it also turns on {first} setting{(first == 1 ? "" : "s")} from the eFootball profile, Madrid lock included (Undo profile on the Optimize tab)."
+                        : "Every match is recorded in a match report.");
+                Face("Boost and play", Play, Theme.AccentColor, OnAccent, OnAccent, clickable: true, animate);
                 break;
             case State.Starting:
                 Status("Starting", Theme.Caution.Color, pitch);

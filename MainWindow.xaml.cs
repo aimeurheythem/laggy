@@ -43,12 +43,11 @@ public partial class MainWindow : Window
         }
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
 
-        Add(NavIcons.Dashboard, "Dashboard", () => new DashboardPage(this));
+        Add(NavIcons.Dashboard, "Home", () => new CommunityPage(new DashboardPage(this)));
         Group("Gaming");
         Add(NavIcons.Booster, "Game Booster", () => new BoosterPage());
         Add(NavIcons.Games, "My Games", () => new GamesPage());
         Add(NavIcons.NetworkOptimizer, "Network Optimizer", () => new NetworkPage());
-        Add(NavIcons.Community, "Community", () => new CommunityPage());
         Group("Tweaks");
         foreach (var c in Enum.GetValues<Category>())
             Add(NavIcons.For(c), TweakPage.Name(c), () => new TweakPage(c));
@@ -60,6 +59,7 @@ public partial class MainWindow : Window
         Group("System");
         Add(NavIcons.Customization, "Customization", () => new CustomizationPage());
         Add(NavIcons.Restore, "Backup & Restore", () => new RestorePage());
+        Add(NavIcons.About, "About", () => new DashboardPage(this, about: true));
 
         ModeText.Text = TweakEngine.ReadOnly ? "Read-only, not running as administrator" : "";
         PcName.Text = Environment.MachineName;
@@ -337,11 +337,13 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Self-test: shows the bottom of the current page for a screenshot.</summary>
-    public void ScrollToEnd() => Scroller.ScrollToEnd();
-    public void ScrollToTop() => Scroller.ScrollToTop();
+    // A page that scrolls itself (Home) is scrolled through its own scroller.
+    private System.Windows.Controls.ScrollViewer PageScroller => (_current as CommunityPage)?.Scroller ?? Scroller;
+    public void ScrollToEnd() => PageScroller.ScrollToEnd();
+    public void ScrollToTop() => PageScroller.ScrollToTop();
 
     /// <summary>Self-test: scrolls down by most of a screen, to photograph the middle of a long page.</summary>
-    public void ScrollDown() => Scroller.ScrollToVerticalOffset(Scroller.VerticalOffset + Scroller.ViewportHeight * 0.8);
+    public void ScrollDown() => PageScroller.ScrollToVerticalOffset(PageScroller.VerticalOffset + PageScroller.ViewportHeight * 0.8);
 
     public void NavigateTo(string title)
     {

@@ -277,7 +277,7 @@ public partial class App : Application
             for (int i = 0; i < w.PageCount; i++)
             {
                 w.Navigate(i);
-                await Task.Delay(w.CurrentTitle.StartsWith("Uninstall") ? 9000 : w.CurrentTitle is "Cleanup" or "Startup Apps" or "Processes" or "Dashboard" ? 6000 : 1500);
+                await Task.Delay(w.CurrentTitle.StartsWith("Uninstall") ? 9000 : w.CurrentTitle is "Cleanup" or "Startup Apps" or "Processes" or "Home" or "About" ? 6000 : 1500);
                 sb.AppendLine($"page {i}: {w.CurrentTitle}");
                 Snapshot(w, Path.Combine(shots, $"{i:00}.png"));
                 if (i == 0)
@@ -368,6 +368,11 @@ public partial class App : Application
                 Snapshot(u, Path.Combine(shots, "u2.png"));
                 u.Close();
             }
+            // The match window Boost and play opens, with no game running.
+            var m = MatchWindow.Preview();
+            await Task.Delay(1500);
+            Snapshot(m, Path.Combine(shots, "match.png"));
+            m.Close();
             await Task.Delay(1000);
             sb.AppendLine(SelfTestErrors.Count == 0 ? "SELFTEST OK" : "SELFTEST ERRORS:\n" + string.Join("\n", SelfTestErrors));
         }

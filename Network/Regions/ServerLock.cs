@@ -13,8 +13,8 @@ public sealed class ServerPicks
 }
 
 /// <summary>
-/// Server lock: Windows Firewall rules (Laggy_ServerLock, UDP, in and out) that block the game servers the user picked,
-/// so matchmaking has to use the others. Only servers Laggy saw in the user's own matches can be picked. Nothing in the
+/// Server lock: Windows Firewall rules (Laggy_ServerLock, UDP, in and out, scoped to the game's exe) that block the game
+/// servers the user picked, so matchmaking has to use the others. Only servers Laggy saw in the user's own matches can be picked. Nothing in the
 /// game is touched: a firewall rule is a Windows setting, and turning the tweak off deletes the rules.
 /// </summary>
 public static class ServerLock
@@ -23,6 +23,9 @@ public static class ServerLock
     public const string RuleName = Edition.Prefix + "ServerLock";
 
     private static NetSettings S => NetSettings.Current;
+
+    /// <summary>True when the game has picks that go into the firewall (it isn't marked <c>serverLock: false</c>, like CS2).</summary>
+    public static bool Locks(string gameId) => S.ServerLock.ContainsKey(gameId) && NetServices.Config.Game(gameId)?.ServerLock != false;
 
     public static ServerPicks For(string gameId)
     {
@@ -88,8 +91,23 @@ public static class ServerLock
         return true;
     }
 
-    /// <summary>What the firewall rules block now, for every game.</summary>
-    public static List<string> Ranges() => Ranges(S.ServerLock, LearnedServers.All());
+    /// <summary>What the firewall rules block now: each game's own picks, for that game's exe from My Games only.</summary>
+    public static List<(string Program, List<string> Ranges)> Targets() =>
+        Targets(S.ServerLock, LearnedServers.All(), NetServices.Config.Games, AppSettings.Current.Games);
+
+    /// <summary>
+    /// One target per game exe in My Games, carrying only that game's ranges, so one game's picks never block another
+    /// program. Games the config marks <c>serverLock: false</c> (CS2) are skipped, and so is a game not in My Games.
+    /// </summary>
+    internal static List<(string Program, List<string> Ranges)> Targets(IReadOnlyDictionary<string, ServerPicks> picks,
+        IReadOnlyDictionary<string, List<LearnedServer>> learned, IEnumerable<GameDef> games, IEnumerable<string> paths,
+        Func<string, string?, PeerKind>? kind = null) =>
+        [.. from g in games
+            where g.ServerLock && picks.ContainsKey(g.Id)
+            let ranges = Ranges(new Dictionary<string, ServerPicks> { [g.Id] = picks[g.Id] }, learned, kind)
+            where ranges.Count > 0
+            from p in g.PathsIn(paths)
+            select (p, ranges)];
 
     /// <summary>
     /// A blocked server's whole /24 is blocked, so the servers next to it go too, unless a server the user keeps is in
@@ -120,7 +138,7 @@ public static class ServerLock
 
     private static string Prefix(string v4) => v4[..v4.LastIndexOf('.')];
 
-    internal static string Describe(IReadOnlyList<string> ranges) => "Laggy server lock: " + string.Join(",", ranges);
+    internal static string Describe(IReadOnlyList<string> ranges, string program) => "Laggy server lock: " + string.Join(",", ranges) + ", " + program;
 }
 
 /// <summary>Laggy's own firewall rules through netsh: replace a named rule set, delete it, check it by its description.</summary>
@@ -177,28 +195,29 @@ internal static class FirewallRule
 }
 
 /// <summary>Creates or deletes the Laggy_ServerLock firewall rules. Nothing existed before, so the backup is empty and undo deletes them.</summary>
-public sealed class ServerLockChange(Func<IReadOnlyList<string>> ranges) : IChange
+public sealed class ServerLockChange(Func<IReadOnlyList<(string Program, List<string> Ranges)>> targets) : IChange
 {
-    /// <summary>On when the rules exist and block exactly the current picks (the picks are written into the rule's description).</summary>
+    /// <summary>On when every game exe has its rules for exactly the current picks (picks and exe are written into the description).</summary>
     public bool IsApplied()
     {
-        var want = ranges();
-        return want.Count > 0 && FirewallRule.Has(ServerLock.RuleName, ServerLock.Describe(want));
+        var want = targets();
+        return want.Count > 0 && FirewallRule.HasAll(ServerLock.RuleName, [.. want.Select(t => ServerLock.Describe(t.Ranges, t.Program))]);
     }
 
     public JsonNode? Capture() => null;
 
     public void Apply()
     {
-        var want = ranges();
-        if (want.Count == 0) throw new InvalidOperationException("Pick the servers to block on the Network Optimizer's Servers tab first.");
-        if (NetServices.Games.Find() is { } game && NetSettings.Current.ServerLock.ContainsKey(game.Id))
+        var want = targets();
+        if (want.Count == 0) throw new InvalidOperationException("Pick the servers to block on the Network Optimizer's Servers tab first, with the game in My Games.");
+        if (NetServices.Games.Find() is { } game && ServerLock.Locks(game.Id))
             throw new InvalidOperationException($"Close {game.Name} first: blocking servers during a match could drop it.");
-        FirewallRule.Replace(ServerLock.RuleName, [Commands("out", want), Commands("in", want)]);
+        FirewallRule.Replace(ServerLock.RuleName, want.SelectMany(t => new[] { Commands("out", t.Ranges, t.Program), Commands("in", t.Ranges, t.Program) }));
     }
 
     public void Restore(JsonNode? saved) => FirewallRule.Delete(ServerLock.RuleName);
 
-    internal static string Commands(string dir, IReadOnlyList<string> ranges) =>
-        $"advfirewall firewall add rule name=\"{ServerLock.RuleName}\" dir={dir} action=block protocol=UDP remoteip={string.Join(",", ranges)} description=\"{ServerLock.Describe(ranges)}\"";
+    /// <summary>One UDP block rule for this game's exe only, so other programs (another game, a FACEIT client) are never blocked.</summary>
+    internal static string Commands(string dir, IReadOnlyList<string> ranges, string program) =>
+        $"advfirewall firewall add rule name=\"{ServerLock.RuleName}\" dir={dir} action=block protocol=UDP remoteip={string.Join(",", ranges)} program=\"{program}\" description=\"{ServerLock.Describe(ranges, program)}\"";
 }

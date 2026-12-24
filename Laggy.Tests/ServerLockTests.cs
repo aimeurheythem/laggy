@@ -35,12 +35,49 @@ public class ServerLockTests
     }
 
     [Fact]
-    public void Rule_blocks_udp_and_carries_the_ranges_in_its_description()
+    public void Rule_blocks_udp_for_the_game_exe_only_and_carries_the_ranges_in_its_description()
     {
-        var cmd = ServerLockChange.Commands("out", ["1.2.3.0/24", "5.6.7.8"]);
+        var cmd = ServerLockChange.Commands("out", ["1.2.3.0/24", "5.6.7.8"], @"C:\g\eFootball.exe");
         Assert.Contains("name=\"" + Edition.Prefix + "ServerLock\"", cmd);
-        Assert.Contains("dir=out action=block protocol=UDP remoteip=1.2.3.0/24,5.6.7.8", cmd);
-        Assert.Contains("description=\"Laggy server lock: 1.2.3.0/24,5.6.7.8\"", cmd);
+        Assert.Contains("dir=out action=block protocol=UDP remoteip=1.2.3.0/24,5.6.7.8 program=\"C:\\g\\eFootball.exe\"", cmd);
+        Assert.Contains("description=\"Laggy server lock: 1.2.3.0/24,5.6.7.8, C:\\g\\eFootball.exe\"", cmd);
+    }
+
+    private static readonly GameDef Cs2 = new() { Id = "cs2", Exes = ["cs2.exe"], ServerLock = false };
+    private static readonly GameDef Efootball = new() { Id = "efootball", Exes = ["eFootball.exe"] };
+    private static readonly GameDef Pubg = new() { Id = "pubg", Exes = ["TslGame.exe"] };
+
+    [Fact]
+    public void Each_game_gets_only_its_own_ranges_on_its_own_exe_and_CS2_is_never_locked()
+    {
+        var learned = new Dictionary<string, List<LearnedServer>> { ["cs2"] = Seen("155.133.226.72"), ["efootball"] = Seen("34.92.192.14") };
+        var picks = new Dictionary<string, ServerPicks>
+        {
+            ["cs2"] = new() { Blocked = ["155.133.226.72"] },
+            ["efootball"] = new() { Blocked = ["34.92.192.14"] },
+        };
+        string[] myGames = [@"E:\cs\cs2.exe", @"E:\ef\eFootball.exe", @"D:\pubg\TslGame.exe"];
+        var targets = ServerLock.Targets(picks, learned, [Cs2, Efootball, Pubg], myGames, (_, _) => PeerKind.Server);
+        // Valve's 155.133.226.x (a CS2 relay) is blocked nowhere; eFootball's pick touches eFootball.exe only.
+        var t = Assert.Single(targets);
+        Assert.Equal(@"E:\ef\eFootball.exe", t.Program);
+        Assert.Equal(["34.92.192.0/24"], t.Ranges);
+    }
+
+    [Fact]
+    public void A_game_not_in_My_Games_blocks_nothing()
+    {
+        var learned = new Dictionary<string, List<LearnedServer>> { ["efootball"] = Seen("34.92.192.14") };
+        var picks = new Dictionary<string, ServerPicks> { ["efootball"] = new() { Blocked = ["34.92.192.14"] } };
+        Assert.Empty(ServerLock.Targets(picks, learned, [Efootball], [@"E:\cs\cs2.exe"], (_, _) => PeerKind.Server));
+    }
+
+    [Fact]
+    public void Built_in_config_never_server_locks_CS2()
+    {
+        var config = NetConfigStore.Parse(NetConfigStore.Embedded());
+        Assert.False(config.Game("cs2")!.ServerLock);
+        Assert.True(config.Game("efootball")!.ServerLock);
     }
 
     [Fact]

@@ -8,8 +8,8 @@ public class EditionTests
     public void Dev_names_never_match_the_installed_copys_leftover_checks()
     {
         if (!Edition.Dev) return;
-        string[] installed = ["Laggy_Guard", "Laggy_GuardCheck_", "Laggy_DSCP_", "Laggy_NetMonitor", "Laggy_FpsMonitor", "Laggy_RegionLock", "Laggy_ServerLock", "Laggy_NoTcpMatch"];
-        string[] dev = [Net.GuardPlan.Prefix, Net.DscpChange.Prefix, Net.EtwTrafficMonitor.SessionName, FpsMonitor.SessionName, Net.RegionLock.RuleName, Net.ServerLock.RuleName, Net.TcpMatchBlock.RuleName];
+        string[] installed = ["Laggy_Guard", "Laggy_GuardCheck_", "Laggy_DSCP_", "Laggy_NetMonitor", "Laggy_FpsMonitor", "Laggy_RegionLock", "Laggy_ServerLock", "Laggy_NoTcpMatch", "Laggy_NoDetour"];
+        string[] dev = [Net.GuardPlan.Prefix, Net.DscpChange.Prefix, Net.EtwTrafficMonitor.SessionName, FpsMonitor.SessionName, Net.RegionLock.RuleName, Net.ServerLock.RuleName, Net.TcpMatchBlock.RuleName, Net.NoDetour.RuleName];
         foreach (var name in dev)
         {
             Assert.StartsWith("Laggy_", name); // hard rule 4 still holds

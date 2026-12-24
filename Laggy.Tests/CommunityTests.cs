@@ -1,4 +1,7 @@
 using System.Net;
+using System.Runtime.Loader;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Laggy.Community;
 
@@ -8,6 +11,30 @@ public class CommunityTests
 {
     private static SetupFacts Facts(params string[] tweaks) =>
         new("Windows 11 Pro 24H2 (build 26100.2605)", "AMD Ryzen 5 5600X", ["NVIDIA GeForce RTX 3060"], 15.9, "Wired", "1.7.0", tweaks);
+
+    /// <summary>
+    /// A second copy of Laggy.dll in its own load context starts from nothing, like Laggy after a restart. The shared
+    /// client reads the saved sign-in while its class is still initializing, so everything it needs must be ready by then.
+    /// </summary>
+    [Fact]
+    public void A_saved_sign_in_survives_a_restart()
+    {
+        var file = Path.Combine(AppPaths.Data, "community-session.bin");
+        File.WriteAllBytes(file, ProtectedData.Protect(Encoding.UTF8.GetBytes("saved-token"),
+            Encoding.UTF8.GetBytes(Edition.AppId + ".community"), DataProtectionScope.CurrentUser));
+        var restarted = new AssemblyLoadContext("restarted Laggy", isCollectible: true);
+        try
+        {
+            var client = restarted.LoadFromAssemblyPath(typeof(CommunityClient).Assembly.Location).GetType(typeof(CommunityClient).FullName!)!;
+            var shared = client.GetProperty("Shared")!.GetValue(null);
+            Assert.Equal(true, client.GetProperty("SignedIn")!.GetValue(shared));
+        }
+        finally
+        {
+            File.Delete(file);
+            restarted.Unload();
+        }
+    }
 
     [Fact]
     public void Setup_card_lists_the_facts_and_tweaks()
